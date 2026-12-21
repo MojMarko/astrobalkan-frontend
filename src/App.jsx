@@ -3258,6 +3258,28 @@ export default function App(){
   // mora da vidi i moze da klikne SVAKU osobu sa tim imenom. Lista se skroluje.
   // Cap je samo zastita od patoloskog rendera (upis jednog slova), ne radno ogranicenje.
   var MATCH_SHOW=300;
+  // PRETRAGA IZ POLJA "EMAIL KLIJENTA" (Jelena 21.12. "kad upisem mejl nista ne
+  // pronalazi"): radnice prirodno lepe mejl u polje za mejl, a pretraga je radila samo
+  // iz polja za ime. Kad je u polju ispravan mejl a klijent jos nije izabran, server
+  // trazi po mejlu i ispod polja nudi klijenta - klik ga bira isto kao iz liste imena.
+  function mejlPredlozi(kind,idx,slot){
+    var em=String(slot&&slot.clientEmail||"").trim().toLowerCase();
+    if(!slot||slot.clientId||!validEmail(em))return null;
+    var box={fontSize:"12px",marginTop:"6px",border:"1px solid var(--bd)",borderRadius:"6px",background:"var(--sf2)"};
+    if(String(srvSearch.q||"").toLowerCase()!==em)return React.createElement("div",{style:Object.assign({},box,{padding:"8px 10px",color:"var(--mt)"})},React.createElement("span",{className:"spin"})," Tra\u017eim klijenta po mejlu...");
+    var lista=(srvSearch.results||[]).filter(function(c){return c&&c.id&&c.name;});
+    if(!lista.length)return React.createElement("div",{style:Object.assign({},box,{padding:"8px 10px",color:"var(--mt)"})},"Nema klijenta sa ovim mejlom u bazi \u2014 tra\u017ei ga po imenu.");
+    var up=kind==="ds"?upDs:upPq;
+    return React.createElement("div",{style:box},
+      React.createElement("div",{style:{padding:"6px 10px",color:"var(--mt)",fontSize:"11px"}},"Klijent sa ovim mejlom \u2014 klikni da ga izabere\u0161:"),
+      lista.slice(0,10).map(function(c){return React.createElement("div",{key:c.id,style:{padding:"8px 10px",cursor:"pointer",borderTop:"1px solid var(--bd)"},onClick:function(){
+          up(idx,function(s0){return Object.assign({},s0,{clientName:c.name,clientBirthDate:c.birth_date||"",clientId:c.id,clientEmail:c.email||s0.clientEmail||""});});
+          loadClientHistory(kind,idx,c.id);
+        }},
+        React.createElement("div",{style:{fontWeight:600,color:"var(--gd2)"}},c.name),
+        React.createElement("div",{style:{fontSize:"10px",color:"var(--mt)"}},(c.birth_date?fmtDMYFromISO(c.birth_date):"bez datuma")+(c.total_count?" \u00B7 "+c.total_count+" analiza":"")));
+      }));
+  }
   function mergeClientMatches(local,q,birthDate){
     var out=local.slice(), seen={};
     // stavke iz analiza nemaju id - kljuc je ime, da se ne dupliraju
@@ -4790,8 +4812,9 @@ export default function App(){
             // ali radnica moze da ga doda ili ispravi - upisace se nazad u bazu.
             React.createElement("div",{className:"fld"},
               React.createElement("label",null,"Email klijenta (opciono)"),
-              React.createElement("input",{type:"email",inputMode:"email",autoCapitalize:"off",autoCorrect:"off",spellCheck:false,value:ds.clientEmail||"",onChange:function(e){var v=e.target.value.trim();upDs(dsIdx,function(s){return Object.assign({},s,{clientEmail:v});});},placeholder:"npr. ana@gmail.com"}),
-              ((ds.clientEmail||"").trim()&&!validEmail(ds.clientEmail))&&React.createElement("div",{style:{fontSize:"11px",color:"var(--red)",marginTop:"3px"}},"Ovo ne li\u010di na email adresu \u2014 proveri.")
+              React.createElement("input",{type:"email",inputMode:"email",autoCapitalize:"off",autoCorrect:"off",spellCheck:false,value:ds.clientEmail||"",onChange:function(e){var v=e.target.value.trim();upDs(dsIdx,function(s){return Object.assign({},s,{clientEmail:v});});if(!ds.clientId&&validEmail(v))searchClientsServer(v.toLowerCase(),"");},placeholder:"npr. ana@gmail.com"}),
+              ((ds.clientEmail||"").trim()&&!validEmail(ds.clientEmail))&&React.createElement("div",{style:{fontSize:"11px",color:"var(--red)",marginTop:"3px"}},"Ovo ne li\u010di na email adresu \u2014 proveri."),
+              mejlPredlozi("ds",dsIdx,ds)
             ),
             ds.clientId&&React.createElement(ClientHistoryBox,{hist:ds.hist,loading:ds.histLoading,onOpen:function(x){openAnalysis({id:x.id,preview:true,clientName:ds.clientName,date:x.date,types:[x.job_type]});}}),
             React.createElement("div",{className:"fld"},React.createElement("label",null,"Prethodna analiza"+(ds.clientId?" (opciono - istorijat se povlaci automatski)":"")),React.createElement("textarea",{value:ds.paste,onChange:function(e){var v=e.target.value;upDs(dsIdx,function(s){return Object.assign({},s,{paste:v});});},style:{minHeight:"110px"},placeholder:ds.clientId?"Opciono - mozes ostaviti prazno":"Nalepi prethodnu analizu klijenta..."})),
@@ -4861,8 +4884,9 @@ export default function App(){
             // ali radnica moze da ga doda ili ispravi - upisace se nazad u bazu.
             React.createElement("div",{className:"fld"},
               React.createElement("label",null,"Email klijenta (opciono)"),
-              React.createElement("input",{type:"email",inputMode:"email",autoCapitalize:"off",autoCorrect:"off",spellCheck:false,value:pq.clientEmail||"",onChange:function(e){var v=e.target.value.trim();upPq(pqIdx,function(s){return Object.assign({},s,{clientEmail:v});});},placeholder:"npr. ana@gmail.com"}),
-              ((pq.clientEmail||"").trim()&&!validEmail(pq.clientEmail))&&React.createElement("div",{style:{fontSize:"11px",color:"var(--red)",marginTop:"3px"}},"Ovo ne li\u010di na email adresu \u2014 proveri.")
+              React.createElement("input",{type:"email",inputMode:"email",autoCapitalize:"off",autoCorrect:"off",spellCheck:false,value:pq.clientEmail||"",onChange:function(e){var v=e.target.value.trim();upPq(pqIdx,function(s){return Object.assign({},s,{clientEmail:v});});if(!pq.clientId&&validEmail(v))searchClientsServer(v.toLowerCase(),"");},placeholder:"npr. ana@gmail.com"}),
+              ((pq.clientEmail||"").trim()&&!validEmail(pq.clientEmail))&&React.createElement("div",{style:{fontSize:"11px",color:"var(--red)",marginTop:"3px"}},"Ovo ne li\u010di na email adresu \u2014 proveri."),
+              mejlPredlozi("pq",pqIdx,pq)
             ),
             pq.clientId&&React.createElement(ClientHistoryBox,{hist:pq.hist,loading:pq.histLoading,onOpen:function(x){openAnalysis({id:x.id,preview:true,clientName:pq.clientName,date:x.date,types:[x.job_type]});}}),
             React.createElement("div",{className:"fld"},React.createElement("label",null,"Prethodna analiza klijenta"+(pq.clientId?" (opciono - istorijat se povlaci automatski)":"")),React.createElement("textarea",{value:pq.prev,onChange:function(e){var v=e.target.value;upPq(pqIdx,function(s){return Object.assign({},s,{prev:v});});},placeholder:pq.clientId?"Opciono - mozes ostaviti prazno":"Nalepi prethodnu analizu...",style:{minHeight:"100px"}})),
