@@ -3474,7 +3474,7 @@ export default function App(){
       console.warn("doPqGen: clearing stale jobId",pq.jobId);
       upPq(idx,function(s){return Object.assign({},s,{jobId:null});});
     }
-    if((!pq.prev.trim()&&!pq.clientId)||!pq.quest.trim())return;
+    if((!pq.prev.trim()&&!pq.clientId)||(!pq.quest.trim()&&!pq.prognoza))return;
     genBusyRef.current["pq"+idx]=true;
     upPq(idx,function(s){return Object.assign({},s,{st:"generating",an:"",ci:0,jobId:null,genStartedAt:Date.now()});});
     var isHR=country==="hr";
@@ -3496,6 +3496,24 @@ export default function App(){
     sys+="\n\n*** ABSOLUTE NAME RULE — NEVER CHANGE THE CLIENT'S NAME ***\nThe client's name is fixed in the CLIENT IDENTITY LOCK at the top. Do NOT 'correct', 'translate', 'autocomplete', 'normalize', or 'similar-sound substitute' the name. If the name seems unusual or unfamiliar — that IS the exact spelling the client gave. Use it character-by-character. NEVER drift to a similar-sounding name mid-text. If you are tempted to write 'Marina' when the client name is 'Marija', STOP — write 'Marija'. Same applies to ANY similar-sounding alternative ('Maja' vs 'Marija', 'Sandra' vs 'Sanja', 'Dragana' vs 'Zvezdana', etc.). Also: if the client_name field is EMPTY or technical word ('Downsell', 'Pitanja', 'Test', 'Klijent'), DO NOT use that as a vocative — start without any vocative greeting at all and address the client only with 'ti'.";
     sys+="\n\n*** ABSOLUTE BAN — NEVER INVENT BIRTH DATA FOR MENTIONED PERSONS ***\nIf the client mentions someone (lover, mistress, ex, husband's lover, neighbor, suspected affair partner, etc.) WITHOUT providing their birth date, place, or time — you MUST NOT invent or assume ANY data about that person. NEVER write:\n- 'Ona je rodjena istog dana kao tvoj muz' (NEVER — invented)\n- 'Imaju isti znak' / 'Ona je takodje [znak]' (NEVER — speculation)\n- 'Vidim da je ona rodjena u [mesec/godina]' (NEVER — fabrication)\n- 'Njena karta pokazuje...' (NEVER — no chart exists)\n- 'Imam osecaj da je ona [opis baziran na znaku]' (NEVER — fabrication)\n- Any sentence assigning a sign, date, place, or chart attribute to a person whose data was NOT provided.\nCORRECT: refer to that person ONLY by what client said about them ('ljubavnica koju tvoj muz vidja', 'osoba koja se umesala'), focus on CLIENT's chart and dynamics of relationship. If client asks 'sta ona zeli', answer through CLIENT's chart and karma, NOT through fabricated info about the other person.\nKRITICNO: AI cesto izmislja datume i znakove za nepomenute osobe — to je profesionalno katastrofalna greska. Astrolog NE GADJA — astrolog koristi SAMO podatke koje ima. Ako podaci nisu dati, nikakva astroloska tvrdnja o toj osobi nije moguca.";
     sys+="\n\n*** CRITICAL - Q&A FORMAT - QUESTION ON OWN LINE, ANSWER BELOW ***\nFor PITANJA section AND for any client-asked questions, the format MUST be:\n\n1. The QUESTION rephrased to 'ti' (you) form, ending with '?', on its OWN LINE\n2. Answer paragraph immediately on the next line\n3. Empty line between Q+A pairs\n\nCORRECT format example (this is exactly how it should look in the output):\n\nDa li ćete se razići?\nKarta pokazuje da je ovo period preispitivanja, ali ne i kraj veze. Tvoj Mesec u Raku govori da osećaš nesigurnost, dok njegova priroda iz Lava želi da bude potvrđen. Period od 9. maja do 28. maja 2026. donosi razbistravanje. Ako oboje budete spremni da slušate jedno drugo, do kraja jula imate šansu za dublje povezivanje. [10-12 sentences total]\n\nDa li on ima osećanja prema tebi?\nDa, on ima osećanja, ali ih retko pokazuje otvoreno. [10-12 sentences total]\n\nDa li je spreman da promeni nešto radi tebe i porodice?\n[answer paragraph]\n\nWRONG format (NEVER do this):\n- 'Aleksandra Pavlovic, se gde ste sada ti i tvoj partner u odnosu, da li se vasi putevi razilaze ili cete se spojiti. Zanima te da li on ima osecanja...' (multiple questions hidden in prose, no '?', merged into one paragraph)\n- 'Pitas se da li cete se razici. [answer]' (lead-in 'Pitas se' instead of just question with '?')\n- 'Zanima te da li ima osecanja prema tebi.' (lead-in 'Zanima te' + period instead of '?')\n\nFORMAT RULES:\n- Each client question = ONE separate Q+A block\n- Question MUST end with '?'\n- NO lead-in prefixes like 'Pitas se...', 'Zanima te...', 'Rekao si da...' before the question — write the question itself, rephrased to 'ti' form\n- Question on own line, answer paragraph below on next line\n- Multiple questions = multiple Q+A blocks with empty line between\n- NEVER merge multiple questions into one paragraph\n- NEVER hide question inside answer prose\n- Preserve ALL specific details (names, dates, places) IN the question or in the answer\n- Question rephrasing: 'Da li ću se razići' → 'Da li ćeš se razići', 'Hoću li dobiti posao' → 'Hoćeš li dobiti posao', 'Da li me voli' → 'Da li te voli'\n\nThis Q&A format is MANDATORY for all questions in PITANJA / DODATNA PITANJA sections. Format breaks if you mix questions into prose.";
+    // PROGNOZA 2027 (Marko 21.12.2026, kampanja postojecim klijentima): isti tok kao
+    // Dodatna pitanja (istorijat, natal, tacan tranzitni kalendar 12 meseci, mejl),
+    // samo sa uputstvom za godisnju prognozu ljubav+posao i do 3 pitanja klijenta.
+    var pqQuestText=pq.quest.trim();
+    if(pq.prognoza){
+      var godP=curYearPQ+(curMonthPQ>=10?1:0);
+      sys+="\n\n*** TASK: COMPREHENSIVE YEARLY FORECAST FOR "+godP+" (LOVE AND WORK) ***\n"+
+        "The client PAID for a personal yearly forecast for "+godP+". This is NOT a short Q&A. Write a warm, personal, detailed forecast addressed to the client with 'ti'.\n"+
+        "STRUCTURE (use these headings, in this order):\n"+
+        "1. A short personal introduction: what "+godP+" brings to the client overall (2-3 paragraphs), based on the natal chart and the transit calendar.\n"+
+        "2. 'Ljubav u "+godP+". godini' - the main love themes of the year, then the key love periods with concrete months.\n"+
+        "3. 'Posao i novac u "+godP+". godini' - the main work/money themes, the best months for decisions, new steps and money, and the months to be careful.\n"+
+        "4. 'Mesec po mesec' - January to December "+godP+", one short paragraph per month covering love AND work.\n"+
+        "5. 'Najvazniji periodi' - a short list of the 3-5 most important periods of the year with dates.\n"+
+        "6. If the client asked questions (see CLIENT QUESTIONS), answer them at the end in the Q&A format described above (question on its own line ending with '?', answer below). If there are no questions, skip this part entirely and do NOT invent questions.\n"+
+        "RULES: every date and period MUST come from the exact transit calendar provided below - never invent planetary dates. Do NOT write about health in detail. Do NOT promise 100% outcomes. Keep the tone positive but honest. Length: substantial (comparable to a full analysis).\n";
+      if(!pqQuestText)pqQuestText="(Klijent nije postavio dodatna pitanja - napisi samo godisnju prognozu.)";
+    }
     try{
       var pqPrevText=pq.prev.trim()||"(istorijat klijenta ce backend automatski povuci na osnovu client_id)";
       var pqUsr="DANASNJI DATUM: "+todayStr+" (godina "+curYearPQ+", mesec "+curMonthNamePQ+")\n\n"+
@@ -3507,7 +3525,7 @@ export default function App(){
         pqPrevText+"\n"+
         "========== KRAJ ARHIVE ==========\n\n"+
         "Sada odgovori na klijentova pitanja ispod, koristeci NOVE prognoze pocev od "+todayStr+" nadalje.\n\n"+
-        "CLIENT QUESTIONS:\n"+pq.quest;
+        "CLIENT QUESTIONS:\n"+pqQuestText;
       var pqName=pq.clientName.trim()||"";
       var pqOsobe=potvrdjeneOsobe(pq,pq.quest);
       try{var pqFacts=await buildPersonSignFacts(pq.quest||"",pqName,pq.clientBirthDate,null,pqOsobe);if(pqFacts)pqUsr+=pqFacts;}catch(eF){console.warn("pq astro facts:",eF.message);}
@@ -4848,12 +4866,15 @@ export default function App(){
             ),
             pq.clientId&&React.createElement(ClientHistoryBox,{hist:pq.hist,loading:pq.histLoading,onOpen:function(x){openAnalysis({id:x.id,preview:true,clientName:pq.clientName,date:x.date,types:[x.job_type]});}}),
             React.createElement("div",{className:"fld"},React.createElement("label",null,"Prethodna analiza klijenta"+(pq.clientId?" (opciono - istorijat se povlaci automatski)":"")),React.createElement("textarea",{value:pq.prev,onChange:function(e){var v=e.target.value;upPq(pqIdx,function(s){return Object.assign({},s,{prev:v});});},placeholder:pq.clientId?"Opciono - mozes ostaviti prazno":"Nalepi prethodnu analizu...",style:{minHeight:"100px"}})),
-            React.createElement("div",{className:"fld"},React.createElement("label",null,"Dodatna pitanja klijenta"),React.createElement("textarea",{value:pq.quest,onChange:function(e){var v=e.target.value;upPq(pqIdx,function(s){return Object.assign({},s,{quest:v});});zakaziOsobe("pq",pqIdx,v);},placeholder:"Upisi pitanja klijenta...",style:{minHeight:"80px"}})),
+            React.createElement("button",{className:"btn "+(pq.prognoza?"bgd":"bol")+" bfull",style:{marginBottom:"10px"},disabled:pq.st==="generating",onClick:function(){upPq(pqIdx,function(s){return Object.assign({},s,{prognoza:!s.prognoza});});}},
+              pq.prognoza?"\u2714 Prognoza 2027 \u2014 uklju\u010deno (klikni za obi\u010dna pitanja)":"\u2726 Prognoza 2027 (godi\u0161nja, ljubav i posao)"),
+            pq.prognoza&&React.createElement("p",{style:{fontSize:"12px",color:"var(--mt)",margin:"-4px 0 10px",lineHeight:"1.6"}},"Izaberi klijenta iz baze. Pitanja ispod su opciona (do 3) \u2014 upi\u0161i ih samo ako ih je klijent poslao."),
+            React.createElement("div",{className:"fld"},React.createElement("label",null,pq.prognoza?"Pitanja klijenta za prognozu (do 3, opciono)":"Dodatna pitanja klijenta"),React.createElement("textarea",{value:pq.quest,onChange:function(e){var v=e.target.value;upPq(pqIdx,function(s){return Object.assign({},s,{quest:v});});zakaziOsobe("pq",pqIdx,v);},placeholder:"Upisi pitanja klijenta...",style:{minHeight:"80px"}})),
             (pq.quest||"").trim().length>=10&&React.createElement(OsobeBox,{osobe:pq.osobe,loading:pq.osobeLoading,stale:Array.isArray(pq.osobe)&&pq.osobeZa!==(pq.quest||"").trim(),
               onChange:function(nv){upPq(pqIdx,function(s){return Object.assign({},s,{osobe:nv});});},
               onReload:function(){ucitajOsobe("pq",pqIdx,pq.quest,true);}}),
-            React.createElement("button",{className:"btn bgd bfull",onClick:function(){doPqGen(pqIdx);},disabled:pq.st==="generating"||(!pq.prev.trim()&&!pq.clientId)||!pq.quest.trim()},
-              pq.st==="generating"?React.createElement(React.Fragment,null,React.createElement("span",{className:"spin"})," Generisem..."):"Generisi Odgovore"
+            React.createElement("button",{className:"btn bgd bfull",onClick:function(){doPqGen(pqIdx);},disabled:pq.st==="generating"||(!pq.prev.trim()&&!pq.clientId)||(!pq.quest.trim()&&!pq.prognoza)},
+              pq.st==="generating"?React.createElement(React.Fragment,null,React.createElement("span",{className:"spin"})," Generisem..."):(pq.prognoza?"Generi\u0161i Prognozu 2027":"Generisi Odgovore")
             )
           ),
           (pq.an||pq.st==="generating")&&React.createElement(React.Fragment,null,
@@ -4870,7 +4891,7 @@ export default function App(){
               React.createElement("button",{className:"btn bol bsm",onClick:function(){cpText(pq.an);toast2("Sve kopirano!");}},"Sve")
             ),
             pq.st==="done"&&pq.an&&React.createElement("button",{className:"btn bpu bfull",style:{marginTop:"10px"},disabled:!validEmail(pq.clientEmail),onClick:function(){
-              otvoriMail({email:pq.clientEmail,ime:pq.clientName,tekst:pq.an,tip:"pitanja",jobId:pq.lastJobId||null});
+              otvoriMail({email:pq.clientEmail,ime:pq.clientName,tekst:pq.an,tip:pq.prognoza?"prognoza":"pitanja",jobId:pq.lastJobId||null});
             }},"\uD83D\uDCE7 Po\u0161alji na email"),
             pq.st==="done"&&pq.an&&validEmail(pq.clientEmail)&&React.createElement("button",{className:"btn bol bfull",style:{marginTop:"6px"},onClick:kopirajSpamPoruku},"\uD83D\uDCCB Poruka za Messenger: proveri Spam"),
             pq.st==="done"&&React.createElement("button",{className:"btn bol bfull",style:{marginTop:"10px"},onClick:function(){upPq(pqIdx,function(){return{prev:"",quest:"",clientName:"",clientBirthDate:"",clientId:null,clientEmail:"",an:"",st:"idle",ci:0,jobId:null};});}},"\u21BB Nova analiza")

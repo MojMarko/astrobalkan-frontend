@@ -513,7 +513,8 @@ export function nadjiEmailUTekstu(t){
 // Naslov mejla koji radnica salje klijentu.
 export function mailNaslov(tip,ime){
   var ko=String(ime||"").trim();
-  var osnov=tip==="pitanja"?"Odgovori na tvoja pitanja"
+  var osnov=tip==="prognoza"?"Tvoja prognoza za 2027. godinu"
+    :tip==="pitanja"?"Odgovori na tvoja pitanja"
     :tip==="downsell"?"Tvoja astro prognoza"
     :"Tvoja astro analiza";
   return osnov+(ko?" - "+ko:"")+" | Astrolog Suzana";
