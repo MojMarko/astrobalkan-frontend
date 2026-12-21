@@ -3524,7 +3524,7 @@ export default function App(){
     var pqQuestText=pq.quest.trim();
     if(pq.prognoza){
       var godP=curYearPQ+(curMonthPQ>=10?1:0);
-      sys+="\n\n*** TASK: COMPREHENSIVE YEARLY FORECAST FOR "+godP+" (LOVE AND WORK) ***\n"+
+      var progBlok="\n\n*** TASK: COMPREHENSIVE YEARLY FORECAST FOR "+godP+" (LOVE AND WORK) ***\n"+
         "The client PAID for a personal yearly forecast for "+godP+". This is NOT a short Q&A. Write a warm, personal, detailed forecast addressed to the client with 'ti'.\n"+
         "STRUCTURE (use these headings, in this order):\n"+
         "1. A short personal introduction: what "+godP+" brings to the client overall (2-3 paragraphs), based on the natal chart and the transit calendar.\n"+
@@ -3533,12 +3533,17 @@ export default function App(){
         "4. 'Mesec po mesec' - January to December "+godP+", one short paragraph per month covering love AND work.\n"+
         "5. 'Najvazniji periodi' - a short list of the 3-5 most important periods of the year with dates.\n"+
         "6. If the client asked questions (see CLIENT QUESTIONS), answer them at the end in the Q&A format described above (question on its own line ending with '?', answer below). If there are no questions, skip this part entirely and do NOT invent questions.\n"+
-        "RULES: every date and period MUST come from the exact transit calendar provided below - never invent planetary dates. Do NOT write about health in detail. Do NOT promise 100% outcomes. Keep the tone positive but honest. Length: substantial (comparable to a full analysis).\n";
+        "RULES: every date and period MUST come from the exact transit calendar provided below - never invent planetary dates. Do NOT write about health in detail. Do NOT promise 100% outcomes. Keep the tone positive but honest. Length: substantial (comparable to a full analysis).\n"+
+        "OVERRIDE: this job is a PAID YEARLY FORECAST. Any instruction elsewhere saying the output consists ONLY of answers to questions does NOT apply here. Sections 1-5 are MANDATORY and come FIRST; the answers to the client's questions come only AFTER them. An output that contains only answers is WRONG.\n";
+      // Marko 21.12. (Tamara: izasli samo odgovori, bez godisnje prognoze): uputstvo
+      // na kraju dugog sistemskog prompta AI je zanemarivao - sada je i na POCETKU i na
+      // kraju, a zadatak stoji i na vrhu korisnickog dela.
+      sys=progBlok.replace(/^\n+/,"")+"\n\n"+sys+progBlok;
       if(!pqQuestText)pqQuestText="(Klijent nije postavio dodatna pitanja - napisi samo godisnju prognozu.)";
     }
     try{
       var pqPrevText=pq.prev.trim()||"(istorijat klijenta ce backend automatski povuci na osnovu client_id)";
-      var pqUsr="DANASNJI DATUM: "+todayStr+" (godina "+curYearPQ+", mesec "+curMonthNamePQ+")\n\n"+
+      var pqUsr=(pq.prognoza?"ZADATAK: GODISNJA PROGNOZA ZA "+(curYearPQ+(curMonthPQ>=10?1:0))+". (ljubav i posao) - prvo uvod, 'Ljubav u ...', 'Posao i novac u ...', 'Mesec po mesec', 'Najvazniji periodi', pa TEK ONDA odgovori na pitanja klijenta.\n\n":"")+"DANASNJI DATUM: "+todayStr+" (godina "+curYearPQ+", mesec "+curMonthNamePQ+")\n\n"+
         "========== PRETHODNE ANALIZE KLIJENTA (ARHIVA, sve ispod je PROSLOST) ==========\n"+
         "Tekst ispod je ZBIR prethodnih analiza/Downsell-ova/odgovora.\n"+
         "Sve što tu piše je ISTORIJA, NE budućnost. Svi pomenuti datumi su prošli.\n"+
