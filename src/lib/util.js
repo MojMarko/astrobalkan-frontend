@@ -531,6 +531,10 @@ export function mailNaslov(tip,ime){
 // tekst - tamo savet o cuvanju i dalje ima smisla.
 export function ocistiZaMejl(t){
   var s=String(t==null?"":t);
+  // Zaglavlje "Datum / Datumi rodjenja iz podataka" je za radnice, ne za klijenta (Marko 21.12.).
+  if(/^\s*Datum\s*:/i.test(s))s=s.replace(/^\s*Datum\s*:[\s\S]*?\n[ \t]*\n/,"");
+  // Dupli pozdrav (Marko 21.12.).
+  if(/Hvala ti puno na poverenju/i.test(s))s=s.replace(/\n*[ \t]*Hvala ti na poverenju i svako dobro\.?[ \t]*(?=\n|$)/gi,"");
   // stari potpis: ceo red "E-mail: astrologsuzana@gmail.com..."
   s=s.replace(/^[ \t]*E-?mail:\s*(astrologsuzana@gmail\.com|kontakt@astrologsuzana\.com)[^\n]*$\n?/gmi,"");
   // pomen stare adrese usred recenice -> zameni novom umesto da secemo recenicu

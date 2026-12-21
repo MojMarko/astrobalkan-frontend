@@ -3588,7 +3588,8 @@ export default function App(){
     var saveAdvice="Savetujem ti još da ovu analizu sačuvaš negde u beleške ako se slučajno izbriše ovde, da imaš negde drugo sačuvano.";
     if(jobType==="pitanja"){
       if(t.indexOf("Savetujem ti")>=0)return t.replace(/\s+$/,"");
-      return t.replace(/\s+$/,"")+"\n\n"+saveAdvice+"\n\nHvala ti na poverenju i svako dobro.\n\n"+emailLine;
+      // Marko 21.12.: kad AI vec napise "Hvala ti puno na poverenju...", ne dodaji drugi pozdrav.
+      return t.replace(/\s+$/,"")+"\n\n"+saveAdvice+(/Hvala ti puno na poverenju/i.test(t)?"":"\n\nHvala ti na poverenju i svako dobro.")+"\n\n"+emailLine;
     }
     // analiza: ukloni zaostali "Today is:" red (AI artefakt)
     t=t.replace(/\n+[ \t]*Today is:[^\n]*\s*$/i,"");
