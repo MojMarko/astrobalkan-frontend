@@ -358,6 +358,11 @@ function computeTransitCalendar(natalDegs,days){
     var now=new Date();
     var J0=jd(now.getUTCFullYear(),now.getUTCMonth()+1,now.getUTCDate(),12);
     function angDiff(a,b){var d=norm(a-b);return d>180?d-360:d;}
+    // Uzorak samo kaze DA se nesto desilo izmedju dva dana; tacan trenutak trazimo polovljenjem.
+    // (23.12.: bez ovoga su datumi kasnili 1-5 dana, npr. Jupiter u Devicu 27.7. umesto 26.7.)
+    function tacno(f,a,b){var fa=f(a);if(fa===0)return a;for(var q=0;q<24;q++){var m=(a+b)/2,fm=f(m);if((fa<0)===(fm<0)){a=m;fa=fm;}else b=m;}return b;}
+    function lonOd(body,cilj){return function(J){return angDiff(geoLon(J,body),cilj);};}
+    function brzina(body){return function(J){return angDiff(geoLon(J+0.1,body),geoLon(J-0.1,body));};}
     var events=[];
     for(var t=0;t<TR.length;t++){
       var body=TR[t][0],srName=TR[t][1],step=TR[t][2],targets=TR[t][3];
@@ -366,14 +371,15 @@ function computeTransitCalendar(natalDegs,days){
         var J=J0+d;
         var lon=geoLon(J,body);
         var sg=Math.floor(norm(lon)/30);
-        if(prevSign!=null&&sg!==prevSign&&norm(lon)%30<15){
-          events.push({J:J,txt:srName+" ulazi u znak "+SIGNS[sg]});
+        if(prevSign!=null&&sg!==prevSign){
+          var napred=norm(lon)%30<15; // retrogradna planeta se vraca u prethodni znak
+          events.push({J:tacno(lonOd(body,(napred?sg:prevSign)*30),J-step,J),txt:srName+" ulazi u znak "+SIGNS[sg]+(napred?"":" (retrogradno, vraca se)")});
         }
         if(prevLon!=null){
           var dl=angDiff(lon,prevLon);
           var speedPos=dl>=0;
           if(prevSpeedPos!=null&&speedPos!==prevSpeedPos){
-            events.push({J:J,txt:srName+(speedPos?" zavrsava retrogradni hod (krece direktno)":" krece retrogradno")});
+            events.push({J:tacno(brzina(body),J-2*step,J),txt:srName+(speedPos?" zavrsava retrogradni hod (krece direktno)":" krece retrogradno")});
           }
           prevSpeedPos=speedPos;
         }
@@ -388,7 +394,7 @@ function computeTransitCalendar(natalDegs,days){
               var pd=prevDelta[body+key];
               // prolazak kroz nulu = egzaktan aspekt; |granice|<10 stite od wrap skoka
               if(pd!=null&&((pd<0&&delta>=0)||(pd>0&&delta<=0))&&Math.abs(pd)<10&&Math.abs(delta)<10){
-                events.push({J:J,txt:srName+" "+ASPECTS[a][1]+" natalni "+targets[n]+" (egzaktno)"});
+                events.push({J:tacno(lonOd(body,norm(natLon+ASPECTS[a][0])),J-step,J),txt:srName+" "+ASPECTS[a][1]+" natalni "+targets[n]+" (egzaktno)"});
               }
               prevDelta[body+key]=delta;
             }
@@ -3371,6 +3377,21 @@ export default function App(){
     if(sl.osobeZa!==String(text||"").trim())return null;
     return osobeValidne(sl.osobe);
   }
+  // Downsell i Dodatna pitanja: karta za STVARNO vreme rodjenja iz Baze (23.12.: racunalo se za 12:00,
+  // pa je Mesec bio pogresan i do 7 stepeni). Kad se vreme ne zna, Mesec se izostavlja umesto da se pogadja.
+  async function natalZaKlijenta(datum,clientId){
+    if(!datum)return null;
+    var vreme="";
+    if(clientId){
+      try{
+        var r=await fetchSafe(API+"/api/clients/"+clientId+"/history?light=1",{},12000),d=await r.json(),c=d&&d.client;
+        if(c&&c.birth_date&&String(c.birth_date).slice(0,10)===String(datum).slice(0,10)&&c.has_time!==false)vreme=String(c.birth_time||"").slice(0,5);
+      }catch(e){console.warn("vreme rodjenja:",e&&e.message);}
+    }
+    var degs=chartToNatalDegs(calcChart(datum,vreme,44.8176,20.4633,"Europe/Belgrade"));
+    if(degs&&!vreme)delete degs.Mesec;
+    return degs;
+  }
   async function loadClientHistory(kind,idx,clientId){
     if(!clientId)return;
     var up=kind==="ds"?upDs:upPq;
@@ -3462,7 +3483,7 @@ export default function App(){
       // Tacni tranzitni datumi (12 meseci) na natalne pozicije klijenta - downsell
       // je bas "tacni periodi" pa datumi moraju biti astronomski, ne izmisljeni.
       try{
-        var dsNatal=ds.clientBirthDate?chartToNatalDegs(calcChart(ds.clientBirthDate,"",44.8176,20.4633,"Europe/Belgrade")):null;
+        var dsNatal=await natalZaKlijenta(ds.clientBirthDate,ds.clientId);
         usrContent+=transitCalendarBlock(dsNatal,todayStr);
         usrContent+=downsellWindowsBlock(dsNatal);
       }catch(eCal2){console.warn("ds transit calendar:",eCal2&&eCal2.message);}
@@ -3562,7 +3583,7 @@ export default function App(){
       try{var pqTr=localTransitPositions();if(pqTr.length>0)pqUsr+="\n\n*** TRENUTNE POZICIJE PLANETA DANAS ("+todayStr+", tacno izracunato) ***\n"+pqTr.map(function(t){return t.planet+": "+t.sign+" "+t.deg+"°"+(t.retrograde?" R":"");}).join("\n")+"\nKoristi ISKLJUCIVO ove pozicije za trenutno nebo. NIKAD ne navodi trenutnu poziciju planete koje nema u ovoj listi.";}catch(eT){}
       // Tacni tranzitni datumi (12 meseci) - odgovori "kada" postaju astronomski tacni.
       try{
-        var pqNatal=pq.clientBirthDate?chartToNatalDegs(calcChart(pq.clientBirthDate,"",44.8176,20.4633,"Europe/Belgrade")):null;
+        var pqNatal=await natalZaKlijenta(pq.clientBirthDate,pq.clientId);
         pqUsr+=transitCalendarBlock(pqNatal,todayStr);
       }catch(eCal3){console.warn("pq transit calendar:",eCal3&&eCal3.message);}
       var pqPayload={system_prompt:sys,user_prompt:pqUsr,client_name:pqName,job_type:"pitanja",user_id:user&&user.id||"",birth_date:pq.clientBirthDate||null,client_id:pq.clientId||null,client_email:validEmail(pq.clientEmail)||null,client_zelja:(pq.quest||"").trim().slice(0,1000)||null};
