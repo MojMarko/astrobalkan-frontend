@@ -4,7 +4,7 @@
 // pokvari neka popravka koju smo vec radili.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { prettifyPitanja, fetchWithRetry, conventionalSunSign, resolveTypoYear } from '../src/lib/util.js';
+import { prettifyPitanja, fetchWithRetry, conventionalSunSign, resolveTypoYear, tacanZnak, jeBlokirana, tekstFaze } from '../src/lib/util.js';
 
 describe('prettifyPitanja - lepo formatiranje pitanja klijenta', () => {
   it('vraca prazan string/null nepromenjen', () => {
@@ -850,5 +850,26 @@ describe('dopuniOsobeIzDatuma', () => {
   it('odnos iz reci pored datuma', () => {
     const r=dopuniOsobeIzDatuma('Sin 12.03.2005, cerka 01.09.2010. Kako su?',[]);
     expect(r.osobe.map(p=>p.odnos)).toEqual(['sin','ćerka']);
+  });
+});
+
+describe('kontrolor: tacan znak i blokada', () => {
+  it('godina i sat odlucuju o znaku', () => {
+    expect(tacanZnak('1974-06-21','12:45')).toBe('Blizanci');
+    expect(tacanZnak('1974-06-21','22:30:00')).toBe('Rak');
+    expect(tacanZnak('1974-06-21')).toBe('');
+    expect(tacanZnak('2004-07-21')).toBe('Rak');
+    expect(tacanZnak('')).toBe('');
+  });
+  it('blokirana je samo nova oznaka, stare analize ostaju dostupne', () => {
+    expect(jeBlokirana('[UPOZORENJE-BLOKADA: x]\n\nTekst')).toBe(true);
+    expect(jeBlokirana('[UPOZORENJE: x]\n\nTekst')).toBe(false);
+    expect(jeBlokirana('Ana, tekst')).toBe(false);
+    expect(jeBlokirana(null)).toBe(false);
+  });
+  it('ekran kaze da se ceka ispravka', () => {
+    expect(tekstFaze({faza:'ispravka'})).toMatch(/Sačekaj, analiza ima grešku/);
+    expect(tekstFaze({faza:'lektor'})).toMatch(/Lektor pregleda/);
+    expect(tekstFaze({faza:null})).toBe('Prevodim na srpski...');
   });
 });

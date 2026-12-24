@@ -42,6 +42,32 @@ export function conventionalSunSign(iso){
   return "";
 }
 
+// TACAN SUNCEV ZNAK (ista formula kao kontrola.js na serveru, tacnost oko 0,01 stepen).
+// Vraca "" kad se ne moze znati: tog dana Sunce menja znak, a sat rodjenja nije dat.
+var ZNACI_REDOM=["Ovan","Bik","Blizanci","Rak","Lav","Devica","Vaga","Skorpija","Strelac","Jarac","Vodolija","Ribe"];
+export function tacanZnak(iso,sat){
+  var m=String(iso||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!m)return "";
+  function znak(ms,pomak){
+    var n=ms/86400000+2440587.5-2451545,r=Math.PI/180,g=(357.528+0.9856003*n)*r;
+    var st=280.46+0.9856474*n+1.915*Math.sin(g)+0.02*Math.sin(2*g)+pomak;
+    return ZNACI_REDOM[Math.floor((((st%360)+360)%360)/30)];
+  }
+  var dan=Date.UTC(+m[1],+m[2]-1,+m[3]),s=String(sat||"").match(/^(\d{1,2}):(\d{2})/),min=s?(+s[1]*60+ +s[2])*60000:0;
+  var a=znak(dan+min-7200000,-0.03),b=znak(dan+(s?min:86400000)-3600000,0.03);
+  return a===b?a:"";
+}
+
+// KONTROLOR (Marko 24.12.2026): server oznaci analizu kojoj greska nije ispravljena.
+// Dok je oznaka tu, radnica ne vidi tekst i ne moze da ga kopira ni posalje.
+export function jeBlokirana(t){return /^\s*\[UPOZORENJE-BLOKADA\b/.test(String(t||""));}
+// Sta pise na ekranu dok analiza jos nije gotova.
+export function tekstFaze(job){
+  if(job&&job.faza==="ispravka")return "⏳ Sačekaj, analiza ima grešku. Softver je ispravlja...";
+  if(job&&job.faza==="lektor")return "Lektor pregleda analizu, još malo...";
+  return "Prevodim na srpski...";
+}
+
 // Pronadje poziciju imena u tekstu (case-insensitive, sa padezima).
 // Vraca prvi match ili -1. Eksportovano za testove i bindDatesToNames.
 export function findNamePos(rawLower, nameLower){

@@ -1,7 +1,7 @@
 import React from 'react'
 import { useState, useEffect, useRef } from "react";
 import * as Sentry from '@sentry/react';
-import { prettifyPitanja, fetchWithRetry, fetchSafe, setApiHeaders, dopuniOsobeIzDatuma, conventionalSunSign, findNamePos, bindDatesToNames, repairTruncatedJson, resolveTypoYear, personLabels, recoverNamesFromText, osobeValidne, ispraviOsobeIzTeksta, osobeMarkerBlok, dropInventedPersons, uskladiDatumSaTekstom, nadjiPartneraPoZamenici, brojOdgovorenihPitanja, validEmail, nadjiEmailUTekstu, mailNaslov, ocistiZaMejl, ubaciPonudu12m } from './lib/util.js';
+import { prettifyPitanja, fetchWithRetry, fetchSafe, setApiHeaders, dopuniOsobeIzDatuma, conventionalSunSign, findNamePos, bindDatesToNames, repairTruncatedJson, resolveTypoYear, personLabels, recoverNamesFromText, osobeValidne, ispraviOsobeIzTeksta, osobeMarkerBlok, dropInventedPersons, uskladiDatumSaTekstom, nadjiPartneraPoZamenici, brojOdgovorenihPitanja, validEmail, nadjiEmailUTekstu, mailNaslov, ocistiZaMejl, ubaciPonudu12m, tacanZnak, jeBlokirana, tekstFaze } from './lib/util.js';
 import * as AstroEngine from 'astronomy-engine';
 
 // Safe read za activeJobs iz localStorage. Ako je JSON pokvaren (npr. browser
@@ -1211,7 +1211,10 @@ async function parsePersonsFromPitanjaUncached(text){
 }
 // Deterministicki suncev znak iz datuma (izracunato u podne, mesto nebitno za Sunce).
 // Daleko pouzdanije nego da LLM racuna znak u glavi.
-function sunSignForDate(iso){
+function sunSignForDate(iso,sat){
+  // Prvo tacan racun po godini (Marko 24.12: "mora sve da bude tacno"), a tabela samo za
+  // dan kad Sunce menja znak, a sat nije poznat.
+  var tacan=tacanZnak(iso,sat);if(tacan)return tacan;
   // Koristimo konvencionalni datumski znak (newspaper-style: 23.8 = Devica, 22.8 = Lav)
   // jer ovu funkciju zovemo SAMO za slucajeve gde nemamo tacno vreme rodjenja (osobe iz
   // pitanja, partner bez vremena). Ranije smo zvali calcChart sa podne sto je davalo
@@ -1256,6 +1259,47 @@ async function stoSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(
 async function stoGet(k,def){try{var r=localStorage.getItem(k);return r?JSON.parse(r):def;}catch(e){return def;}}
 
 var API="https://astrobalkan-backend.onrender.com";
+
+// BLOKIRANA ANALIZA (Marko 24.12.): "ako uoci greske da blokira analizu, da se ne moze
+// kopirati, da pise sacekaj dok analizu ispravi". Sam pokrene ispravku i sam se otkljuca.
+function BlokadaPanel(props){
+  var [st,setSt]=useState({radi:true,poruka:""});
+  var ziv=useRef(true),tajmer=useRef(null);
+  function kraj(poruka){if(ziv.current)setSt({radi:false,poruka:poruka});}
+  function pokreni(krug){
+    if(!props.jobId){kraj("Otvori ovu analizu iz Baze, pa će softver tamo da je ispravi.");return;}
+    if(ziv.current)setSt({radi:true,poruka:""});
+    fetchSafe(API+"/api/generate/"+props.jobId+"/ispravi",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"},20000)
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,j:j};});})
+      .then(function(o){if(!ziv.current)return;if(!o.ok){kraj((o.j&&o.j.error)||"Server trenutno ne odgovara.");return;}cekaj(krug,0);})
+      .catch(function(){kraj("Nema veze sa serverom. Proveri internet.");});
+  }
+  function cekaj(krug,n){
+    tajmer.current=setTimeout(function(){
+      fetchSafe(API+"/api/generate/"+props.jobId).then(function(r){return r.json();}).then(function(j){
+        if(!ziv.current)return;
+        if(j&&j.serbian_text&&j.status==="done"&&!jeBlokirana(j.serbian_text)){props.onGotovo(j.serbian_text);return;}
+        if(j&&j.faza&&n<90){cekaj(krug,n+1);return;}
+        if(krug<2){pokreni(krug+1);return;}
+        kraj("Softver nije uspeo sam da je ispravi.");
+      }).catch(function(){if(!ziv.current)return;if(n<90)cekaj(krug,n+1);else kraj("Nema veze sa serverom.");});
+    },4000);
+  }
+  useEffect(function(){
+    ziv.current=true;pokreni(1);
+    return function(){ziv.current=false;if(tajmer.current)clearTimeout(tajmer.current);};
+  },[props.jobId]);
+  return React.createElement("div",{className:"aout",role:"status",style:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"180px",padding:"28px 20px",textAlign:"center",gap:"12px"}},
+    st.radi
+      ?React.createElement("div",{style:{width:"44px",height:"44px",border:"3px solid rgba(201,168,76,.25)",borderTopColor:"var(--gd)",borderRadius:"50%",animation:"sp 1s linear infinite"}})
+      :React.createElement("div",{style:{fontSize:"32px"}},"⚠"),
+    React.createElement("div",{style:{fontFamily:"'Marcellus',serif",fontSize:"17px",color:st.radi?"var(--gd2)":"#ff9b9b",lineHeight:1.4}},st.radi?"Sačekaj, analiza ima grešku":"Analiza još ima grešku"),
+    React.createElement("div",{style:{fontSize:"13px",color:"var(--tx)",lineHeight:1.6,maxWidth:"340px"}},st.radi
+      ?"Softver je ispravlja. Ne može da se kopira ni pošalje dok ne bude ispravna. Obično traje 1 do 3 minuta."
+      :st.poruka+" Klikni Ispravi ponovo, a ako ni to ne uspe, generiši analizu ispočetka."),
+    !st.radi&&React.createElement("button",{className:"btn bgd bsm",type:"button",onClick:function(){pokreni(2);}},"Ispravi ponovo")
+  );
+}
 
 // fetchWithRetry je sada u src/lib/util.js (testabilno + jedan izvor istine).
 
@@ -1455,6 +1499,8 @@ function GeneratingProgress(props){
     React.createElement("div",{style:{fontSize:"11px",color:"var(--mt)",lineHeight:1.5,maxWidth:"320px"}},
       elapsedSec>=540
         ? "Duza analiza — moze trajati i do 20 min kad je AI opterecen. Sve je OK, ne prekidaj: kad bude gotovo, tekst ce se sam pojaviti (i uvek ostaje sacuvan u Bazi)."
+        : /Lektor|ispravlja/.test(step)
+          ? "Analiza je napisana, ali još ne može da se kopira. Pojaviće se sama čim bude ispravna."
         : step.indexOf("Prevodim")>=0
           ? "Prevod na srpski obicno traje 2-5 min. Ukupno generisanje 5-9 min. Sve OK - sacekaj jos malo."
           : "Generisanje obicno traje 4-9 minuta. Mozes mirno da nastavis sa drugim radom — kad bude gotovo, tekst ce se sam pojaviti."),
@@ -3101,7 +3147,7 @@ export default function App(){
         // GUARD (Suzana 18.7.): progres pisi samo ako slot jos pripada OVOM downsell-u.
         if(j.status==="cancelled"){clearInterval(dsInterval);return;} // radnica kliknula Zaustavi
         if(j.status==="generating")upDs(idx,function(s){return s.jobId===jobId?Object.assign({},s,{an:"Generisem analizu..."}):s;});
-        else if(j.status==="translating")upDs(idx,function(s){return s.jobId===jobId?Object.assign({},s,{an:"Prevodim na srpski..."}):s;});
+        else if(j.status==="translating")upDs(idx,function(s){return s.jobId===jobId?Object.assign({},s,{an:tekstFaze(j)}):s;});
         else if(j.status==="done"){
           clearInterval(dsInterval);
           var jbs2=safeActiveJobs();delete jbs2[dsKey];localStorage.setItem("activeJobs",JSON.stringify(jbs2));
@@ -3121,7 +3167,7 @@ export default function App(){
             var now=new Date();
             var upd=[{id:"d"+Date.now(),jobId:jobId,clientName:"Downsell - "+(dsName||belgradeDate(now)),sign:"",date:belgradeDateTime(now),rawDate:belgradeRawDate(now),types:["downsell"],analysis:ft,country:country,owner:user&&user.email}].concat(prev).slice(0,200);return upd;
           });
-          toast2("Downsell "+(idx+1)+" gotov!");notifyDone("Downsell "+(idx+1)+" je gotov — spreman za kopiranje.",dsName?"Downsell za "+imeAkuzativ(dsName)+" je gotov.":"Downsell je gotov.",jobId);
+          toast2(porukaGotovo(ft,"Downsell "+(idx+1)+" gotov!"));if(!jeBlokirana(ft))notifyDone("Downsell "+(idx+1)+" je gotov — spreman za kopiranje.",dsName?"Downsell za "+imeAkuzativ(dsName)+" je gotov.":"Downsell je gotov.",jobId);
         }else if(j.status==="error"){
           clearInterval(dsInterval);
           var jbs3=safeActiveJobs();delete jbs3[dsKey];localStorage.setItem("activeJobs",JSON.stringify(jbs3));
@@ -3179,7 +3225,7 @@ export default function App(){
         // GUARD (Suzana 18.7.): progres pisi samo ako slot jos pripada OVIM pitanjima.
         if(j.status==="cancelled"){clearInterval(pqInterval);return;} // radnica kliknula Zaustavi
         if(j.status==="generating")upPq(idx,function(s){return s.jobId===jobId?Object.assign({},s,{an:"Generisem odgovore..."}):s;});
-        else if(j.status==="translating")upPq(idx,function(s){return s.jobId===jobId?Object.assign({},s,{an:"Prevodim na srpski..."}):s;});
+        else if(j.status==="translating")upPq(idx,function(s){return s.jobId===jobId?Object.assign({},s,{an:tekstFaze(j)}):s;});
         else if(j.status==="done"){
           clearInterval(pqInterval);
           var jbs2=safeActiveJobs();delete jbs2[pqKey];localStorage.setItem("activeJobs",JSON.stringify(jbs2));
@@ -3202,7 +3248,7 @@ export default function App(){
             var now=new Date();
             var upd=[{id:"q"+Date.now(),jobId:jobId,clientName:"D. Pitanja - "+(pqName||belgradeDate(now)),sign:"",date:belgradeDateTime(now),rawDate:belgradeRawDate(now),types:["pitanja"],analysis:ft,country:country,owner:user&&user.email}].concat(prev).slice(0,200);return upd;
           });
-          toast2("D. Pitanja "+(idx+1)+" gotova!");notifyDone("Dodatna pitanja "+(idx+1)+" su gotova — spremna za kopiranje.",pqName?"Dodatna pitanja za "+imeAkuzativ(pqName)+" su gotova.":"Dodatna pitanja su gotova.",jobId);
+          toast2(porukaGotovo(ft,"D. Pitanja "+(idx+1)+" gotova!"));if(!jeBlokirana(ft))notifyDone("Dodatna pitanja "+(idx+1)+" su gotova — spremna za kopiranje.",pqName?"Dodatna pitanja za "+imeAkuzativ(pqName)+" su gotova.":"Dodatna pitanja su gotova.",jobId);
         }else if(j.status==="error"){
           clearInterval(pqInterval);
           var jbs3=safeActiveJobs();delete jbs3[pqKey];localStorage.setItem("activeJobs",JSON.stringify(jbs3));
@@ -3727,7 +3773,7 @@ export default function App(){
           // gotovu analizu koju radnica kopira (slot.jobId je null kad je prethodni gotov).
           if(slotIdx!==null)upSlot(slotIdx,function(s){return s.jobId===jobId?Object.assign({},s,{analysis:"Generisem analizu..."}):s;});
         }else if(job.status==="translating"){
-          if(slotIdx!==null)upSlot(slotIdx,function(s){return s.jobId===jobId?Object.assign({},s,{analysis:"Prevodim na srpski..."}):s;});
+          if(slotIdx!==null)upSlot(slotIdx,function(s){return s.jobId===jobId?Object.assign({},s,{analysis:tekstFaze(job)}):s;});
         }else if(job.status==="done"){
           clearInterval(interval);
           // Remove from active jobs FIRST to prevent duplicates
@@ -3771,7 +3817,7 @@ export default function App(){
             var na={id:"j"+Date.now(),jobId:jobId,clientName:job.client_name||"",sign:"",date:belgradeDateTime(now),rawDate:belgradeRawDate(now),birthDate:meta&&meta.birthDate||"",mesto:meta&&meta.mesto||"",types:[job.job_type||"analiza"],analysis:finalText,country:country,owner:user&&user.email};
             var upd=[na].concat(prev).slice(0,200);return upd;
           });
-          toast2("Analiza za "+(job.client_name||"klijenta")+" je gotova!");notifyDone("Analiza za "+(job.client_name||"klijenta")+" je gotova — spremna za kopiranje.","Analiza za "+imeAkuzativ(job.client_name)+" je gotova.",jobId);
+          toast2(porukaGotovo(finalText,"Analiza za "+(job.client_name||"klijenta")+" je gotova!"));if(!jeBlokirana(finalText))notifyDone("Analiza za "+(job.client_name||"klijenta")+" je gotova — spremna za kopiranje.","Analiza za "+imeAkuzativ(job.client_name)+" je gotova.",jobId);
         }else if(job.status==="error"){
           clearInterval(interval);
           var jbs2=safeActiveJobs();
@@ -4104,7 +4150,14 @@ export default function App(){
     }catch(e){console.error("Translation error:",e);return englishText;}
   }
 
-  function doCopy(text,label){cpText(text);toast2(label+" kopiran!");}
+  // Kad kontrolor zavrsi ispravku, isti tekst ide i u spisak u Bazi na ovom telefonu.
+  function porukaGotovo(tekst,poruka){return jeBlokirana(tekst)?"Sačekaj, analiza ima grešku i softver je ispravlja.":poruka;}
+  function otkljucajUBazi(jid,ft){
+    if(!jid)return;
+    setAnalyses(function(prev){return prev.map(function(a){return (a.jobId===jid||a.id===jid)?Object.assign({},a,{analysis:ft,preview:false}):a;});});
+    toast2("Analiza je ispravljena, možeš da je kopiraš.");
+  }
+  function doCopy(text,label){if(jeBlokirana(text)){toast2("Sačekaj, analiza se još ispravlja.");return;}cpText(text);toast2(label+" kopiran!");}
   function kopirajSpamPoruku(){cpText(SPAM_PORUKA);toast2("Poruka kopirana \u2014 nalepi je klijentu u Messenger.");}
 
   // SLANJE ANALIZE KLIJENTU ---------------------------------------------------
@@ -4118,6 +4171,7 @@ export default function App(){
     if(!em&&!(o&&o.dozvoliPrazno)){toast2("Upi\u0161i email klijenta pre slanja.");return;}
     var tekst=String(o&&o.tekst||"").trim();
     if(!tekst){toast2("Nema teksta analize za slanje.");return;}
+    if(jeBlokirana(tekst)){toast2("Sačekaj, analiza ima grešku i još se ispravlja.");return;}
     setMail({
       to:em||"",
       subject:mailNaslov(o.tip,o.ime),
@@ -4569,9 +4623,14 @@ export default function App(){
       // ANALYSIS OUTPUT
       (s.analysis||s.status==="generating")&&React.createElement("div",{style:{marginTop:"12px"}},
         React.createElement("div",{className:"ct",style:{marginBottom:"8px"}},"Gotova Analiza"),
-        ch.length>0&&React.createElement(ChunkTracker,{ch:ch,ci:s.copyIdx,setCi:function(i){upSlot(idx,function(sl){return Object.assign({},sl,{copyIdx:i});});}}),
+        ch.length>0&&s.status!=="generating"&&!jeBlokirana(s.analysis)&&React.createElement(ChunkTracker,{ch:ch,ci:s.copyIdx,setCi:function(i){upSlot(idx,function(sl){return Object.assign({},sl,{copyIdx:i});});}}),
         s.status==="generating"
           ?React.createElement(GeneratingProgress,{startedAt:s.genStartedAt,statusText:s.analysis,onForceCheck:function(){forceCheckAnaliza(idx);},onCancel:function(skip){cancelStuckAnaliza(idx,skip);},onStop:function(){stopGenAnaliza(idx);}})
+          :jeBlokirana(s.analysis)
+          ?React.createElement(BlokadaPanel,{jobId:s.lastJobId,onGotovo:function(t){
+            var ft=applyClosing(fmtText(t),"analiza",!!s.hasPart),jid=s.lastJobId;
+            upSlot(idx,function(sl){return sl.lastJobId===jid?Object.assign({},sl,{analysis:ft,copyIdx:0}):sl;});otkljucajUBazi(jid,ft);
+          }})
           :React.createElement(React.Fragment,null,
             // PRE-SEND VIDLJIV WARNING (Marko 9.6.: "isti problemi svaki dan")
             // Backend prepend-uje "[UPOZORENJE..." u tekst kad detektuje issues
@@ -4585,7 +4644,7 @@ export default function App(){
             ),
             React.createElement("div",{className:"aout"},stripUpoz(s.analysis))
           ),
-        React.createElement("div",{className:"abar"},
+        s.status!=="generating"&&!jeBlokirana(s.analysis)&&React.createElement("div",{className:"abar"},
           s.copyIdx<ch.length
             ?React.createElement("button",{className:"btn bgd",style:{flex:1,fontSize:"12px"},onClick:function(){doCopy(ch[s.copyIdx],"Dio "+(s.copyIdx+1)+"/"+ch.length);upSlot(idx,function(sl){return Object.assign({},sl,{copyIdx:Math.min(sl.copyIdx+1,ch.length)});});}},"Kopiraj "+(s.copyIdx+1)+"/"+ch.length)
             :React.createElement("button",{className:"btn bol bsm",onClick:function(){upSlot(idx,function(sl){return Object.assign({},sl,{copyIdx:0});});}},"Ponovi"),
@@ -4596,7 +4655,7 @@ export default function App(){
         ),
         // POSALJI NA EMAIL - zaseban sirok red ispod Kopiraj dugmica. Kopira ceo
         // tekst sa potpisom i otvara Gmail sa popunjenim primaocem i naslovom.
-        s.status==="done"&&s.analysis&&React.createElement(React.Fragment,null,
+        s.status==="done"&&s.analysis&&!jeBlokirana(s.analysis)&&React.createElement(React.Fragment,null,
           React.createElement("button",{className:"btn bpu bfull",style:{marginTop:"10px"},disabled:!validEmail(s.client.email),onClick:function(){
             otvoriMail({email:s.client.email,ime:s.client.ime,tekst:s.analysis,tip:"analiza",jobId:s.lastJobId||null});
           }},"\uD83D\uDCE7 Po\u0161alji na email"),
@@ -4854,11 +4913,16 @@ export default function App(){
             )
           ),
           (ds.an||ds.st==="generating")&&React.createElement(React.Fragment,null,
-            React.createElement(ChunkTracker,{ch:getChunks(ds.an),ci:ds.ci,setCi:function(fn){upDs(dsIdx,function(s){return Object.assign({},s,{ci:typeof fn==="function"?fn(s.ci):fn});});}}),
+            ds.st!=="generating"&&!jeBlokirana(ds.an)&&React.createElement(ChunkTracker,{ch:getChunks(ds.an),ci:ds.ci,setCi:function(fn){upDs(dsIdx,function(s){return Object.assign({},s,{ci:typeof fn==="function"?fn(s.ci):fn});});}}),
             ds.st==="generating"
               ?React.createElement(GeneratingProgress,{startedAt:ds.genStartedAt,statusText:ds.an,onForceCheck:function(){forceCheckDs(dsIdx);},onCancel:function(skip){cancelStuckDs(dsIdx,skip);},onStop:function(){stopGenDs(dsIdx);}})
+              :jeBlokirana(ds.an)
+              ?React.createElement(BlokadaPanel,{jobId:ds.lastJobId,onGotovo:function(t){
+                var ft=fmtText(t),jid=ds.lastJobId;
+                upDs(dsIdx,function(s){return s.lastJobId===jid?Object.assign({},s,{an:ft,ci:0}):s;});otkljucajUBazi(jid,ft);
+              }})
               :React.createElement("div",{className:"aout"},ds.an),
-            React.createElement("div",{className:"abar"},
+            ds.st!=="generating"&&!jeBlokirana(ds.an)&&React.createElement("div",{className:"abar"},
               ds.ci<getChunks(ds.an).length
                 ?React.createElement("button",{className:"btn bgd",style:{flex:1,fontSize:"12px"},onClick:function(){var ch=getChunks(ds.an);doCopy(ch[ds.ci],"Dio "+(ds.ci+1)+"/"+ch.length);upDs(dsIdx,function(s){return Object.assign({},s,{ci:Math.min(s.ci+1,ch.length)});});}},"Kopiraj "+(ds.ci+1)+"/"+getChunks(ds.an).length)
                 :React.createElement("button",{className:"btn bol bsm",onClick:function(){upDs(dsIdx,function(s){return Object.assign({},s,{ci:0});});}},"Ponovi"),
@@ -4866,7 +4930,7 @@ export default function App(){
               React.createElement("button",{className:"btn bol bsm",disabled:ds.ci>=getChunks(ds.an).length-1,onClick:function(){upDs(dsIdx,function(s){return Object.assign({},s,{ci:Math.min(getChunks(ds.an).length-1,s.ci+1)});});}},">" ),
               React.createElement("button",{className:"btn bol bsm",onClick:function(){cpText(ds.an);toast2("Sve kopirano!");}},"Sve")
             ),
-            ds.st==="done"&&ds.an&&React.createElement("button",{className:"btn bpu bfull",style:{marginTop:"10px"},disabled:!validEmail(ds.clientEmail),onClick:function(){
+            ds.st==="done"&&ds.an&&!jeBlokirana(ds.an)&&React.createElement("button",{className:"btn bpu bfull",style:{marginTop:"10px"},disabled:!validEmail(ds.clientEmail),onClick:function(){
               otvoriMail({email:ds.clientEmail,ime:ds.clientName,tekst:ds.an,tip:"downsell",jobId:ds.lastJobId||null});
             }},"\uD83D\uDCE7 Po\u0161alji na email"),
             ds.st==="done"&&ds.an&&validEmail(ds.clientEmail)&&React.createElement("button",{className:"btn bol bfull",style:{marginTop:"6px"},onClick:kopirajSpamPoruku},"\uD83D\uDCCB Poruka za Messenger: proveri Spam"),
@@ -4929,11 +4993,16 @@ export default function App(){
             )
           ),
           (pq.an||pq.st==="generating")&&React.createElement(React.Fragment,null,
-            React.createElement(ChunkTracker,{ch:getChunks(pq.an),ci:pq.ci,setCi:function(fn){upPq(pqIdx,function(s){return Object.assign({},s,{ci:typeof fn==="function"?fn(s.ci):fn});});}}),
+            pq.st!=="generating"&&!jeBlokirana(pq.an)&&React.createElement(ChunkTracker,{ch:getChunks(pq.an),ci:pq.ci,setCi:function(fn){upPq(pqIdx,function(s){return Object.assign({},s,{ci:typeof fn==="function"?fn(s.ci):fn});});}}),
             pq.st==="generating"
               ?React.createElement(GeneratingProgress,{startedAt:pq.genStartedAt,statusText:pq.an,onForceCheck:function(){forceCheckPq(pqIdx);},onCancel:function(skip){cancelStuckPq(pqIdx,skip);},onStop:function(){stopGenPq(pqIdx);}})
+              :jeBlokirana(pq.an)
+              ?React.createElement(BlokadaPanel,{jobId:pq.lastJobId,onGotovo:function(t){
+                var ft=applyClosing(fmtText(t),"pitanja"),jid=pq.lastJobId;
+                upPq(pqIdx,function(s){return s.lastJobId===jid?Object.assign({},s,{an:ft,ci:0}):s;});otkljucajUBazi(jid,ft);
+              }})
               :React.createElement("div",{className:"aout"},pq.an),
-            React.createElement("div",{className:"abar"},
+            pq.st!=="generating"&&!jeBlokirana(pq.an)&&React.createElement("div",{className:"abar"},
               pq.ci<getChunks(pq.an).length
                 ?React.createElement("button",{className:"btn bgd",style:{flex:1,fontSize:"12px"},onClick:function(){var ch=getChunks(pq.an);doCopy(ch[pq.ci],"Dio "+(pq.ci+1)+"/"+ch.length);upPq(pqIdx,function(s){return Object.assign({},s,{ci:Math.min(s.ci+1,ch.length)});});}},"Kopiraj "+(pq.ci+1)+"/"+getChunks(pq.an).length)
                 :React.createElement("button",{className:"btn bol bsm",onClick:function(){upPq(pqIdx,function(s){return Object.assign({},s,{ci:0});});}},"Ponovi"),
@@ -4941,7 +5010,7 @@ export default function App(){
               React.createElement("button",{className:"btn bol bsm",disabled:pq.ci>=getChunks(pq.an).length-1,onClick:function(){upPq(pqIdx,function(s){return Object.assign({},s,{ci:Math.min(getChunks(pq.an).length-1,s.ci+1)});});}},">" ),
               React.createElement("button",{className:"btn bol bsm",onClick:function(){cpText(pq.an);toast2("Sve kopirano!");}},"Sve")
             ),
-            pq.st==="done"&&pq.an&&React.createElement("button",{className:"btn bpu bfull",style:{marginTop:"10px"},disabled:!validEmail(pq.clientEmail),onClick:function(){
+            pq.st==="done"&&pq.an&&!jeBlokirana(pq.an)&&React.createElement("button",{className:"btn bpu bfull",style:{marginTop:"10px"},disabled:!validEmail(pq.clientEmail),onClick:function(){
               otvoriMail({email:pq.clientEmail,ime:pq.clientName,tekst:pq.an,tip:pq.prognoza?"prognoza":"pitanja",jobId:pq.lastJobId||null});
             }},"\uD83D\uDCE7 Po\u0161alji na email"),
             pq.st==="done"&&pq.an&&validEmail(pq.clientEmail)&&React.createElement("button",{className:"btn bol bfull",style:{marginTop:"6px"},onClick:kopirajSpamPoruku},"\uD83D\uDCCB Poruka za Messenger: proveri Spam"),
@@ -4974,7 +5043,7 @@ export default function App(){
                   React.createElement("div",{className:"acard-date",style:{color:"var(--red)"}},"obrisano: "+a.deletedAt)
                 ),
                 (a.ownerName||a.owner)&&React.createElement("div",{style:{fontSize:"9.5px",color:"var(--gd)",marginTop:"2px",fontStyle:"italic"}},"Generisao: "+(a.ownerName||a.owner)),
-                React.createElement("div",{className:"acard-prev"},fmtText(a.analysis||"")),
+                React.createElement("div",{className:"acard-prev"},jeBlokirana(a.analysis)?"⏳ Sačekaj, analiza ima grešku i još se ispravlja.":fmtText(a.analysis||"")),
                 React.createElement("div",{style:{display:"flex",gap:"6px",marginTop:"8px"}},
                   React.createElement("button",{className:"btn bgd bsm",onClick:function(e){
                     e.stopPropagation();
@@ -5094,7 +5163,7 @@ export default function App(){
                       ?React.createElement("div",{style:{fontSize:"10px",color:"#ffb0b0",marginTop:"2px"}},"\u2716 Slanje NIJE pro\u0161lo \u2014 "+String(a.emailedStatus).replace(/^NEUSPEH\s*/,""))
                       :null),
                   a.mesto&&React.createElement("div",{style:{fontSize:"10px",color:"var(--mt)",marginTop:"1px"}},a.mesto),
-                  React.createElement("div",{className:"acard-prev"},fmtText(a.analysis||""))
+                  React.createElement("div",{className:"acard-prev"},jeBlokirana(a.analysis)?"⏳ Sačekaj, analiza ima grešku i još se ispravlja.":fmtText(a.analysis||""))
                 );
               }),
               analyses.length<totalAnalyses&&React.createElement("button",{className:"btn bol bfull",style:{marginTop:"8px"},onClick:function(){loadBaza(false);}},user.role==="admin"?"\u2B07 U\u010Ditaj jo\u0161 ("+analyses.length+" od "+totalAnalyses+")":"\u2B07 U\u010Ditaj jo\u0161")
@@ -5343,6 +5412,7 @@ export default function App(){
     viewAn&&(function(){
       var stillLoading=!!viewAn.preview; // lista nosi samo preview - pun tekst se ucitava u openAnalysis
       var cleanText=fmtText(viewAn.analysis||"");
+      var blok=!stillLoading&&jeBlokirana(cleanText);
       var allReady=viewAnAll&&viewAnAll.clientName===viewAn.clientName;
       // Deo-po-deo kopiranje kao u slotovima (Marko 4.7.): u Messenger se salje
       // DEO PO DEO, a analiza cesto zavrsi SAMO u Bazi (poll prekinut / slot
@@ -5364,9 +5434,12 @@ export default function App(){
             if(delovi.length===0)return null;
             return React.createElement("div",{style:{fontSize:"11px",color:"var(--mt)",marginTop:"-4px",marginBottom:"8px"}},delovi.join("  \u00B7  "));
           })(),
-          !stillLoading&&vch.length>1&&React.createElement(ChunkTracker,{ch:vch,ci:viewAnCi,setCi:setViewAnCi}),
-          React.createElement("div",{className:"aout",style:{maxHeight:"50vh"}},cleanText+(stillLoading?"\n\n\u23F3 Ucitavam ceo tekst analize...":"")),
-          !stillLoading&&vch.length>1&&React.createElement("div",{className:"abar",style:{marginTop:"10px"}},
+          !stillLoading&&!blok&&vch.length>1&&React.createElement(ChunkTracker,{ch:vch,ci:viewAnCi,setCi:setViewAnCi}),
+          blok?React.createElement(BlokadaPanel,{jobId:viewAn.jobId||viewAn.id,onGotovo:function(t){
+            var jid=viewAn.jobId||viewAn.id,ft=fmtText(t);
+            setViewAn(function(cur){return cur&&(cur.jobId||cur.id)===jid?Object.assign({},cur,{analysis:ft}):cur;});otkljucajUBazi(jid,ft);
+          }}):React.createElement("div",{className:"aout",style:{maxHeight:"50vh"}},(jeBlokirana(cleanText)?"":cleanText)+(stillLoading?"\n\n\u23F3 Ucitavam ceo tekst analize...":"")),
+          !stillLoading&&!blok&&vch.length>1&&React.createElement("div",{className:"abar",style:{marginTop:"10px"}},
             viewAnCi<vch.length
               ?React.createElement("button",{className:"btn bgd",style:{flex:1,fontSize:"12px"},onClick:function(){cpText(vch[viewAnCi]);toast2("Dio "+(viewAnCi+1)+"/"+vch.length+" kopiran!");setViewAnCi(Math.min(viewAnCi+1,vch.length));}},"Kopiraj "+(Math.min(viewAnCi,vch.length-1)+1)+"/"+vch.length)
               :React.createElement("button",{className:"btn bol bsm",onClick:function(){setViewAnCi(0);}},"Ponovi od 1"),
@@ -5374,7 +5447,7 @@ export default function App(){
             React.createElement("button",{className:"btn bol bsm",disabled:viewAnCi>=vch.length-1,onClick:function(){setViewAnCi(Math.min(vch.length-1,viewAnCi+1));}},">")
           ),
           React.createElement("div",{className:"abar",style:{marginTop:"12px"}},
-            React.createElement("button",{className:"btn bgd bsm",onClick:function(){
+            !blok&&React.createElement("button",{className:"btn bgd bsm",onClick:function(){
               if(stillLoading){toast2("Sa\u010dekaj sekund \u2014 u\u010ditavam ceo tekst analize.");return;}
               // stripUpoz: interni [UPOZORENJE...] blok ostaje vidljiv u modalu ali NIKAD ne ide u kopiju za klijenta
               cpText(stripUpoz(cleanText));toast2("Kopirano!");
@@ -5400,7 +5473,7 @@ export default function App(){
             viewAn.clientName&&viewAn.clientName!=="Downsell"&&viewAn.clientName!=="Pitanja"&&React.createElement("button",{className:"btn bpu bsm",onClick:function(){
               // Pun tekst SVIH analiza klijenta je prefetch-ovan u openAnalysis (lista nosi samo preview-e)
               if(!allReady){toast2("Sa\u010dekaj sekund \u2014 u\u010ditavam sve analize klijenta.");return;}
-              var all=viewAnAll.items||[];
+              var all=(viewAnAll.items||[]).filter(function(a){return !jeBlokirana(a.analysis);});
               if(all.length===0){toast2("Nema analiza za tog klijenta.");return;}
               if(all.length===1){cpText(fmtText(stripUpoz(all[0].analysis||"")));toast2("Kopirano 1 analiza!");}
               else{var txt=all.map(function(a){return fmtText(stripUpoz(a.analysis||""));}).join("\n\n---\n\n");cpText(txt);toast2("Kopirano "+all.length+" analiza!");}
@@ -5428,6 +5501,7 @@ export default function App(){
               // nema sacuvan mejl, pa radnica iz Baze nije mogla da posalje nista.
               // Bez mejla se otvara prozor sa praznim poljem "Za" - radnica ga upise.
               var tip=/pitanja/i.test(viewAn.clientName||"")?"pitanja":/downsell/i.test(viewAn.clientName||"")?"downsell":"analiza";
+              if(blok)return null;
               return React.createElement("button",{className:"btn bpu bsm",onClick:function(){
                 if(stillLoading){toast2("Sa\u010dekaj sekund \u2014 u\u010ditavam ceo tekst analize.");return;}
                 otvoriMail({email:em,dozvoliPrazno:true,ime:(viewAn.clientName||"").split(" - ")[0],tekst:cleanText,tip:tip,jobId:viewAn.id||null});
