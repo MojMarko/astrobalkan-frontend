@@ -1,7 +1,7 @@
 import React from 'react'
 import { useState, useEffect, useRef } from "react";
 import * as Sentry from '@sentry/react';
-import { prettifyPitanja, fetchWithRetry, fetchSafe, setApiHeaders, dopuniOsobeIzDatuma, conventionalSunSign, findNamePos, bindDatesToNames, repairTruncatedJson, resolveTypoYear, personLabels, recoverNamesFromText, osobeValidne, ispraviOsobeIzTeksta, osobeMarkerBlok, dropInventedPersons, uskladiDatumSaTekstom, nadjiPartneraPoZamenici, brojOdgovorenihPitanja, validEmail, nadjiEmailUTekstu, mailNaslov, ocistiZaMejl, ubaciPonudu12m, tacanZnak, jeBlokirana, tekstFaze } from './lib/util.js';
+import { prettifyPitanja, recenicaRadjena, fetchWithRetry, fetchSafe, setApiHeaders, dopuniOsobeIzDatuma, conventionalSunSign, findNamePos, bindDatesToNames, repairTruncatedJson, resolveTypoYear, personLabels, recoverNamesFromText, osobeValidne, ispraviOsobeIzTeksta, osobeMarkerBlok, dropInventedPersons, uskladiDatumSaTekstom, nadjiPartneraPoZamenici, brojOdgovorenihPitanja, validEmail, nadjiEmailUTekstu, mailNaslov, ocistiZaMejl, ubaciPonudu12m, tacanZnak, jeBlokirana, tekstFaze } from './lib/util.js';
 import * as AstroEngine from 'astronomy-engine';
 
 // Safe read za activeJobs iz localStorage. Ako je JSON pokvaren (npr. browser
@@ -1927,6 +1927,92 @@ export default function App(){
   },[tab]);
 
   function toast2(m){setToast(m);setTimeout(function(){setToast("");},3000);}
+
+  // OVA OSOBA JE VEC RADJENA (Marko 25.12.2026): klijent javi istu uplatu i na Messenger i na
+  // mejl, pa ga urade dvoje. Cim radnica upise ime i datum (ili izabere klijenta / upise mejl),
+  // server kaze ko ga je radio u poslednja 3 dana i iskace crveni prozor. Ne zabranjuje, jer
+  // klijent sme da plati dvaput. Kad server cuti, rad ide dalje bez prozora.
+  var [dupe,setDupe]=useState(null); // {ekran,stavke,nastavi}
+  var [,setDupeTik]=useState(0);
+  var dupeRezRef=useRef({}),dupeCekaRef=useRef({}),dupeVidjenoRef=useRef({}),dupeOkRef=useRef(null);
+  if(dupeOkRef.current===null){try{dupeOkRef.current=JSON.parse(localStorage.getItem("ab_dupe_ok")||"[]")||[];}catch(e){dupeOkRef.current=[];}}
+  function dupeNove(st){return (st||[]).filter(function(x){return x.upozori&&dupeOkRef.current.indexOf(x.id)<0;});}
+  function dupeOsoba(k){ // k: "a0" | "ds1" | "pq2"
+    var i=parseInt(k.slice(-1)),v=k.slice(0,-1);
+    if(v==="a"){var s=slots[i];return s?{ekran:"analiza",ime:s.client.ime,datum:s.client.datum,mejl:s.client.email,st:s.status}:null;}
+    var d=(v==="ds"?dsSlots:pqSlots)[i];
+    return d?{ekran:v==="ds"?"downsell":"pitanja",ime:d.clientName,datum:d.clientBirthDate,mejl:d.clientEmail,client_id:d.clientId||"",prognoza:v==="pq"&&d.prognoza?"1":"",st:d.st}:null;
+  }
+  function dupeUpit(o){
+    if(!o)return "";
+    var ime=String(o.ime||"").trim(),datum=/^\d{4}-\d{2}-\d{2}$/.test(o.datum||"")?o.datum:"",mejl=validEmail(o.mejl||"");
+    if(!o.client_id&&!o.job_id&&!mejl&&!(ime.length>=3&&datum))return "";
+    var q={ekran:o.ekran,ime:ime,datum:datum,mejl:mejl,client_id:o.client_id||"",job_id:o.job_id||"",prognoza:o.prognoza||""};
+    return Object.keys(q).filter(function(x){return q[x];}).map(function(x){return x+"="+encodeURIComponent(q[x]);}).join("&");
+  }
+  async function dupePitaj(k,u,rok){
+    try{
+      var r=await fetchSafe(API+"/api/klijenti/skoro?"+u,{cache:"no-store"},rok);
+      if(!r.ok)return null;
+      var d=await r.json();
+      dupeRezRef.current[k]={u:u,t:Date.now(),stavke:(d&&d.stavke)||[]};
+      setDupeTik(function(n){return n+1;});
+      return dupeRezRef.current[k];
+    }catch(e){console.warn("dupePitaj:",e&&e.message);return null;}
+  }
+  // Pre Generisi i pre slanja mejla. true = sme odmah. false = prvo pita (server ili radnicu),
+  // pa sam pozove "nastavi". Robot radi samo potvrdjene uplate i njega ne zaustavlja.
+  function dupeDozvola(k,o,nastavi){
+    var u=dupeUpit(o);
+    if(!u||!user||user.name==="Robot")return true;
+    var rez=dupeRezRef.current[k];
+    if(rez&&rez.u===u&&Date.now()-rez.t<5*60000){
+      var nove=dupeNove(rez.stavke);
+      if(!nove.length)return true;
+      setDupe({ekran:o.ekran,stavke:nove,nastavi:nastavi});
+      return false;
+    }
+    if(dupeCekaRef.current[k])return false;
+    dupeCekaRef.current[k]=true;
+    dupePitaj(k,u,6000).then(function(d){
+      dupeCekaRef.current[k]=false;
+      if(!d)dupeRezRef.current[k]={u:u,t:Date.now(),stavke:[]};
+      nastavi();
+    });
+    return false;
+  }
+  function dupePotvrdi(){
+    var d=dupe;if(!d)return;
+    dupeOkRef.current=dupeOkRef.current.concat(d.stavke.map(function(x){return x.id;})).slice(-300);
+    try{localStorage.setItem("ab_dupe_ok",JSON.stringify(dupeOkRef.current));}catch(e){}
+    setDupe(null);
+    if(d.nastavi)d.nastavi();
+  }
+  function dupeTraka(k){
+    var o=dupeOsoba(k),rez=dupeRezRef.current[k];
+    if(!o||!rez||rez.u!==dupeUpit(o)||o.st==="done"||o.st==="generating")return null;
+    var nove=dupeNove(rez.stavke);
+    if(!nove.length)return null;
+    return React.createElement("div",{role:"alert",style:{padding:"11px 12px",background:"#b3121f",border:"1px solid #ff6b75",borderRadius:"8px",color:"#fff",fontSize:"13px",lineHeight:1.5,marginBottom:"10px"}},
+      React.createElement("b",null,"\u26D4 Ova osoba je ve\u0107 ra\u0111ena. Ne pravi ponovo."),
+      nove.slice(0,3).map(function(x){return React.createElement("div",{key:x.id},recenicaRadjena(x));}));
+  }
+  var dupeK=(function(){var m=/^(a|downsell|pitanja)([123])$/.exec(tab||"");return m?({a:"a",downsell:"ds",pitanja:"pq"})[m[1]]+(parseInt(m[2])-1):"";})();
+  var dupeU=(function(){var o=dupeK?dupeOsoba(dupeK):null;return !o||o.st==="done"||o.st==="generating"||!user||user.name==="Robot"?"":dupeUpit(o);})();
+  useEffect(function(){
+    if(!dupeU)return;
+    var vazi=true,k=dupeK,u=dupeU,ekran=dupeOsoba(k).ekran;
+    var t=setTimeout(async function(){
+      var rez=dupeRezRef.current[k];
+      if(!rez||rez.u!==u||Date.now()-rez.t>60000)rez=await dupePitaj(k,u,15000);
+      if(!vazi||!rez)return;
+      var nove=dupeNove(rez.stavke),znak=k+nove.map(function(x){return x.id;}).join();
+      if(!nove.length||dupeVidjenoRef.current[znak])return;
+      dupeVidjenoRef.current[znak]=true;
+      setDupe(function(d){return d||{ekran:ekran,stavke:nove,nastavi:null};});
+    },700);
+    return function(){vazi=false;clearTimeout(t);};
+  },[dupeK,dupeU]);
   // Prijava problema: smanji sliku (max 1280px, JPEG ~0.8) pre slanja — telefonske slike su velike
   function handleRepImage(file){
     if(!file)return;
@@ -2705,6 +2791,7 @@ export default function App(){
       toast2("Vec se generisi analiza - sacekaj rezultat (3-7 min) umesto da klikces ponovo.");
       return;
     }
+    if(!dupeDozvola("a"+idx,dupeOsoba("a"+idx),function(){doGen(idx);}))return;
     if(sl.jobId){
       // Zaostali jobId od ranije greske (status NIJE generating). Ranije je ovo trajno
       // blokiralo dugme Generisi na tom slotu ("Ne radi" prijava #70) - sad se cisti.
@@ -3478,6 +3565,7 @@ export default function App(){
       toast2("Vec se generisi Downsell - sacekaj rezultat.");
       return;
     }
+    if(!dupeDozvola("ds"+idx,dupeOsoba("ds"+idx),function(){doDsGen(idx);}))return;
     if(ds.jobId){
       // Zaostali jobId od ranije greske - ocisti umesto da trajno blokira dugme
       console.warn("doDsGen: clearing stale jobId",ds.jobId);
@@ -3558,6 +3646,7 @@ export default function App(){
       toast2("Vec se generisu Pitanja - sacekaj rezultat.");
       return;
     }
+    if(!dupeDozvola("pq"+idx,dupeOsoba("pq"+idx),function(){doPqGen(idx);}))return;
     if(pq.jobId){
       // Zaostali jobId od ranije greske - ocisti umesto da trajno blokira dugme
       console.warn("doPqGen: clearing stale jobId",pq.jobId);
@@ -4227,6 +4316,7 @@ export default function App(){
     if(to!==String(mail.to||"").trim().toLowerCase()){upMail({to:to});toast2("Adresa je imala na\u0161a slova \u2014 ispravljena u "+to);}
     if(!String(mail.subject||"").trim()){toast2("Naslov ne sme biti prazan.");return;}
     if(!String(mail.body||"").trim()){toast2("Tekst mejla ne sme biti prazan.");return;}
+    if(!dupeDozvola("mejl",{ekran:"slanje",mejl:to,job_id:mail.jobId||""},posaljiMail))return;
     upMail({sending:true,lastError:""});
     try{
       // PONAVLJANJE (Suzana 15.10. "Nece da salje na e mail" - "Failed to fetch"):
@@ -4457,6 +4547,7 @@ export default function App(){
       (!isMess||s.parsed)&&React.createElement(React.Fragment,null,
         React.createElement("div",{className:"card"},
           React.createElement("div",{className:"ct"},"Klijent"),
+          dupeTraka("a"+idx),
           React.createElement("div",{className:"fld"},React.createElement("label",null,"Ime"),React.createElement("input",{value:s.client.ime,onChange:function(e){upC("ime",e.target.value);},placeholder:"Ime klijenta"})),
           // EMAIL KLIJENTA - opciono. Sluzi za dve stvari: (1) dugme "Posalji na
           // email" ispod gotove analize, (2) bazu za kasnije ponude - uz mejl se
@@ -4902,6 +4993,7 @@ export default function App(){
               ((ds.clientEmail||"").trim()&&!validEmail(ds.clientEmail))&&React.createElement("div",{style:{fontSize:"11px",color:"var(--red)",marginTop:"3px"}},"Ovo ne li\u010di na email adresu \u2014 proveri."),
               mejlPredlozi("ds",dsIdx,ds)
             ),
+            dupeTraka("ds"+dsIdx),
             ds.clientId&&React.createElement(ClientHistoryBox,{hist:ds.hist,loading:ds.histLoading,onOpen:function(x){openAnalysis({id:x.id,preview:true,clientName:ds.clientName,date:x.date,types:[x.job_type]});}}),
             React.createElement("div",{className:"fld"},React.createElement("label",null,"Prethodna analiza"+(ds.clientId?" (opciono - istorijat se povlaci automatski)":"")),React.createElement("textarea",{value:ds.paste,onChange:function(e){var v=e.target.value;upDs(dsIdx,function(s){return Object.assign({},s,{paste:v});});},style:{minHeight:"110px"},placeholder:ds.clientId?"Opciono - mozes ostaviti prazno":"Nalepi prethodnu analizu klijenta..."})),
             React.createElement("div",{className:"fld"},React.createElement("label",null,"Dodatna pitanja klijenta (opciono)"),React.createElement("textarea",{value:ds.pitanja,onChange:function(e){var v=e.target.value;upDs(dsIdx,function(s){return Object.assign({},s,{pitanja:v});});zakaziOsobe("ds",dsIdx,v);},placeholder:"Upisi pitanja klijenta ako ih ima...",style:{minHeight:"60px"}})),
@@ -4979,6 +5071,7 @@ export default function App(){
               ((pq.clientEmail||"").trim()&&!validEmail(pq.clientEmail))&&React.createElement("div",{style:{fontSize:"11px",color:"var(--red)",marginTop:"3px"}},"Ovo ne li\u010di na email adresu \u2014 proveri."),
               mejlPredlozi("pq",pqIdx,pq)
             ),
+            dupeTraka("pq"+pqIdx),
             pq.clientId&&React.createElement(ClientHistoryBox,{hist:pq.hist,loading:pq.histLoading,onOpen:function(x){openAnalysis({id:x.id,preview:true,clientName:pq.clientName,date:x.date,types:[x.job_type]});}}),
             React.createElement("div",{className:"fld"},React.createElement("label",null,"Prethodna analiza klijenta"+(pq.clientId?" (opciono - istorijat se povlaci automatski)":"")),React.createElement("textarea",{value:pq.prev,onChange:function(e){var v=e.target.value;upPq(pqIdx,function(s){return Object.assign({},s,{prev:v});});},placeholder:pq.clientId?"Opciono - mozes ostaviti prazno":"Nalepi prethodnu analizu...",style:{minHeight:"100px"}})),
             React.createElement("button",{className:"btn "+(pq.prognoza?"bgd":"bol")+" bfull",style:{marginBottom:"10px"},disabled:pq.st==="generating",onClick:function(){upPq(pqIdx,function(s){return Object.assign({},s,{prognoza:!s.prognoza});});}},
@@ -5405,6 +5498,17 @@ export default function App(){
             mail.sending?React.createElement(React.Fragment,null,React.createElement("span",{className:"spin"})," \u0160aljem..."):(mail.lastError?"\u21bb Poku\u0161aj ponovo":"\u2709 Po\u0161alji")),
           React.createElement("button",{className:"btn bol bsm",disabled:mail.sending,onClick:function(){if(mail.lastError&&!window.confirm("Mejl NIJE poslat. Sigurno zatvaras bez slanja?"))return;setMail(null);}},"Otka\u017ei")
         )
+      )
+    ),
+
+    // CRVENO UPOZORENJE: osoba je vec radjena (v. dupeDozvola)
+    dupe&&React.createElement("div",{className:"modal-bg",style:{zIndex:10000,alignItems:"center"}},
+      React.createElement("div",{className:"modal",role:"alertdialog","aria-modal":true,style:{maxWidth:"440px",margin:"auto",background:"#a40f1c",border:"2px solid #ff6b75",color:"#fff"}},
+        React.createElement("div",{style:{fontSize:"21px",fontWeight:700,lineHeight:1.25,marginBottom:"12px"}},"\u26D4 STANI! Ova osoba "+(dupe.stavke.every(function(x){return x.uToku;})?"se ve\u0107 radi":"je ve\u0107 ra\u0111ena")),
+        dupe.stavke.slice(0,4).map(function(x){return React.createElement("p",{key:x.id,style:{fontSize:"15.5px",lineHeight:1.5,margin:"0 0 8px",fontWeight:500}},recenicaRadjena(x));}),
+        React.createElement("p",{style:{fontSize:"15.5px",lineHeight:1.5,margin:"12px 0 14px"}},"Da li je ovo nova uplata?"),
+        React.createElement("button",{className:"btn bfull",autoFocus:true,style:{background:"#fff",color:"#a40f1c",fontWeight:700,fontSize:"15px",minHeight:"48px",marginBottom:"9px"},onClick:function(){setDupe(null);}},dupe.ekran==="slanje"?"Ne, nemoj da \u0161alje\u0161":"Ne, nemoj da pravi\u0161"),
+        React.createElement("button",{className:"btn bfull",style:{background:"transparent",color:"#fff",border:"1px solid rgba(255,255,255,.75)",fontSize:"15px",minHeight:"48px"},onClick:dupePotvrdi},"Da, nova uplata")
       )
     ),
 

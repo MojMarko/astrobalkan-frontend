@@ -937,3 +937,23 @@ export function brojOdgovorenihPitanja(text){
   var sekcija=m?rest.slice(0,m.index):rest;
   return (sekcija.replace(/\?{2,}/g,"?").match(/\?/g)||[]).length;
 }
+
+// UPOZORENJE "OVA OSOBA JE VEC RADJENA" (Marko 25.12.2026). Server vraca stavke iz poslednja
+// 3 dana (/api/klijenti/skoro), ovde se od njih pravi recenica koju radnica cita.
+var VRSTA_RADA={prognoza:"prognoza za 2027.",analiza:"analiza",downsell:"downsell",pitanja:"odgovor na pitanja"};
+export function kadaRadjena(iso,sada){
+  var z={timeZone:"Europe/Belgrade"},d=new Date(iso),dan=function(x){return new Intl.DateTimeFormat("sv-SE",z).format(x);};
+  if(isNaN(d))return "";
+  var sat=new Intl.DateTimeFormat("sv-SE",Object.assign({hour:"2-digit",minute:"2-digit"},z)).format(d),s=new Date(sada||Date.now()),p=dan(d).split("-");
+  var kad=dan(d)===dan(s)?"danas":dan(d)===dan(new Date(s.getTime()-86400000))?"ju\u010de":p[2]+"."+p[1]+".";
+  return kad+" u "+sat;
+}
+export function recenicaRadjena(st,sada){
+  var sta=VRSTA_RADA[st.vrsta]||"analiza",kad=kadaRadjena(st.kada,sada),ko=st.nalog&&!st.moj?" ("+st.nalog+")":"";
+  var ime=st.ime?st.ime+": ":"",veliko=function(t){return st.ime?t:t.charAt(0).toUpperCase()+t.slice(1);};
+  if(st.vrsta==="uplata")return ime+veliko("uplata sa mejla je ve\u0107 upisana "+kad+", analiza se ve\u0107 pravi i sti\u017ee klijentu na mejl.");
+  if(st.uToku)return ime+veliko(sta+" se upravo pravi, po\u010deto "+kad+ko+".");
+  var muski=st.vrsta==="downsell"||st.vrsta==="pitanja";
+  if(st.naMejl)return ime+veliko(sta+" je ve\u0107 "+(muski?"poslat":"poslata")+" na mejl "+kad+ko+".");
+  return ime+veliko(sta+" je ve\u0107 "+(muski?"ura\u0111en ":"ura\u0111ena ")+kad+ko+".");
+}

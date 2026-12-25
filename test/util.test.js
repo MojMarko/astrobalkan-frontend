@@ -4,7 +4,7 @@
 // pokvari neka popravka koju smo vec radili.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { prettifyPitanja, fetchWithRetry, conventionalSunSign, resolveTypoYear, tacanZnak, jeBlokirana, tekstFaze } from '../src/lib/util.js';
+import { recenicaRadjena, prettifyPitanja, fetchWithRetry, conventionalSunSign, resolveTypoYear, tacanZnak, jeBlokirana, tekstFaze } from '../src/lib/util.js';
 
 describe('prettifyPitanja - lepo formatiranje pitanja klijenta', () => {
   it('vraca prazan string/null nepromenjen', () => {
@@ -871,5 +871,22 @@ describe('kontrolor: tacan znak i blokada', () => {
     expect(tekstFaze({faza:'ispravka'})).toMatch(/Sačekaj, analiza ima grešku/);
     expect(tekstFaze({faza:'lektor'})).toMatch(/Lektor pregleda/);
     expect(tekstFaze({faza:null})).toBe('Prevodim na srpski...');
+  });
+});
+
+describe('recenicaRadjena (25.12.2026: istu uplatu uradile dve osobe)', () => {
+  const sada = Date.parse('2026-12-25T20:56:00Z');
+  const st = x => Object.assign({ id: 'j', vrsta: 'prognoza', kada: '2026-12-25T17:24:00Z', naMejl: 's@b.rs', moj: false, nalog: 'Marko', ime: 'Savka' }, x);
+  it('poslato na mejl, nase vreme', () => {
+    expect(recenicaRadjena(st(), sada)).toBe('Savka: prognoza za 2027. je već poslata na mejl danas u 18:24 (Marko).');
+  });
+  it('juce, bez mejla, muski rod; svoje bez imena naloga', () => {
+    expect(recenicaRadjena(st({ vrsta: 'downsell', naMejl: null, kada: '2026-12-24T23:30:00Z', nalog: 'Jelena Volf' }), sada)).toBe('Savka: downsell je već urađen danas u 00:30 (Jelena Volf).');
+    expect(recenicaRadjena(st({ vrsta: 'analiza', naMejl: null, kada: '2026-12-24T12:10:00Z', moj: true }), sada)).toBe('Savka: analiza je već urađena juče u 13:10.');
+    expect(recenicaRadjena(st({ kada: '2026-12-23T08:00:00Z', ime: '' }), sada)).toBe('Prognoza za 2027. je već poslata na mejl 23.12. u 09:00 (Marko).');
+  });
+  it('u toku i uplata sa mejla', () => {
+    expect(recenicaRadjena(st({ uToku: true, naMejl: null }), sada)).toMatch(/se upravo pravi, početo danas u 18:24 \(Marko\)\.$/);
+    expect(recenicaRadjena(st({ vrsta: 'uplata', uToku: true, nalog: '' }), sada)).toBe('Savka: uplata sa mejla je već upisana danas u 18:24, analiza se već pravi i stiže klijentu na mejl.');
   });
 });
