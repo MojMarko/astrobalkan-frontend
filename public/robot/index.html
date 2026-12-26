@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="sr-Latn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Pitaj robota</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="/robot/manifest.json">
+<link rel="icon" href="/robot/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/robot/icon-192.png">
+<meta name="theme-color" content="#2a2170">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pitaj robota">
+<style>
+:root{--plava:#2a2170;--grad:#f3f2fa;--karta:#fff;--tekst:#1d1a33;--tiho:#66627f;--linija:#dcd9ec;--moj:#4a3fb8}
+@media (prefers-color-scheme:dark){:root{--grad:#13111f;--karta:#211e33;--tekst:#eeecfa;--tiho:#a29dc0;--linija:#37325a;--moj:#5c50d6}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--grad);color:var(--tekst);display:flex;flex-direction:column;height:100dvh}
+header{background:var(--plava);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:12px}
+header img{width:40px;height:40px;border-radius:12px}
+header h1{font-size:19px;line-height:1.2}
+header p{font-size:14px;color:#cfcaf2}
+header button{margin-left:auto;background:#fff;color:var(--plava);border:0;border-radius:20px;font-family:inherit;font-size:15px;font-weight:600;padding:11px 14px;white-space:nowrap}
+main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;max-width:760px;width:100%;margin:0 auto}
+.p{max-width:86%;padding:10px 14px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ja{align-self:flex-end;background:var(--moj);color:#fff;border-bottom-right-radius:5px}
+.on{align-self:flex-start;background:var(--karta);border:1px solid var(--linija);border-bottom-left-radius:5px}
+.cek{color:var(--tiho)}
+.sat{font-size:13px;color:var(--tiho);align-self:center;padding-top:6px}
+.jos{align-self:flex-start;background:none;border:0;color:var(--tiho);text-decoration:underline;font-family:inherit;font-size:15px;padding:8px 6px;margin-top:-6px}
+form{display:flex;gap:10px;background:var(--karta);border-top:1px solid var(--linija);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+textarea,input{flex:1;font-family:inherit;line-height:1.4;font-size:17px;color:inherit;background:var(--grad);border:1px solid var(--linija);border-radius:20px;padding:11px 16px;resize:none;min-width:0}
+textarea{max-height:130px}
+textarea:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #8f84ff;outline-offset:1px}
+form button{background:var(--moj);color:#fff;border:0;border-radius:24px;font-family:inherit;font-size:17px;font-weight:600;padding:0 20px;min-height:48px}
+button:disabled{opacity:.55}
+#ulaz{margin:auto;width:100%;max-width:380px;padding:20px;display:none;flex-direction:column;gap:12px;background:none;border:0}
+#ulaz h2{font-size:21px}
+#ulaz input{flex:none;border-radius:14px;padding:14px 16px}
+#ulaz button{min-height:52px}
+#greska{color:#c62f4b;font-size:15px;min-height:22px}
+@media (prefers-color-scheme:dark){#greska{color:#ff8fa3}}
+#uput{display:none;background:var(--karta);border-bottom:1px solid var(--linija);padding:12px 16px;font-size:15px}
+</style>
+</head>
+<body>
+<header><img src="/robot/icon.svg" alt=""><div><h1>Pitaj robota</h1><p id="podnaslov">Analize i uplate sa mejla</p></div><button id="inst" type="button" hidden>Instaliraj</button></header>
+<div id="uput"></div>
+<main id="lista" aria-live="polite"></main>
+<form id="ulaz" novalidate><h2>Prijavi se</h2><p>Isti mejl i lozinka kao za softver.</p><input id="mejl" type="email" autocomplete="username" placeholder="Mejl" aria-label="Mejl"><input id="loz" type="password" autocomplete="current-password" placeholder="Lozinka" aria-label="Lozinka"><p id="greska" role="alert"></p><button>Prijavi se</button></form>
+<form id="pitaj" hidden><textarea id="tekst" rows="1" maxlength="1000" placeholder="Jesi li uradio…" aria-label="Pitanje"></textarea><button id="salji">Pitaj</button></form>
+<script>
+(function(){
+  var API="https://astrobalkan-backend.onrender.com",$=function(i){return document.getElementById(i);},ko=null,poruke=[],saljem=false,tajmer=0,crtez="";
+  try{ko=JSON.parse(localStorage.getItem("session")||"null");}catch(e){}
+  function zovi(put,telo){
+    var c=new AbortController(),t=setTimeout(function(){c.abort();},45000);
+    return fetch(API+put,{method:telo?"POST":"GET",signal:c.signal,headers:{"Content-Type":"application/json","x-user-id":ko?ko.id:""},body:telo?JSON.stringify(telo):undefined})
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(d){if(!r.ok){var e=new Error(d.error||"Greška, probaj ponovo.");e.kod=r.status;throw e;}return d;});})
+      .catch(function(e){if(!e.kod)e.message="Nema veze sa serverom. Proveri internet i probaj ponovo.";throw e;})
+      .finally(function(){clearTimeout(t);});
+  }
+  function balon(klasa,tekst){var d=document.createElement("div");d.className="p "+klasa;d.textContent=tekst;return d;}
+  function vreme(ms){var d=new Date(ms),s=new Date();var t=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);return d.toDateString()===s.toDateString()?t:d.getDate()+"."+(d.getMonth()+1)+". "+t;}
+  function crtaj(){
+    var novo=JSON.stringify(poruke);if(novo===crtez)return;crtez=novo;
+    var L=$("lista"),dno=L.scrollHeight-L.scrollTop-L.clientHeight<120;L.textContent="";
+    L.appendChild(balon("on","Zdravo"+(ko&&ko.name?" "+ko.name.split(" ")[0]:"")+"! Napiši mi ime klijenta i reći ću ti da li je analiza poslata. Na primer: „Jesi li uradio Nebojši?“\n\nAko nešto ne znam odmah, odgovor ti stiže ovde, obično za par minuta."));
+    poruke.forEach(function(m){
+      var s=document.createElement("div");s.className="sat";s.textContent=vreme(m.pitano);L.appendChild(s);
+      L.appendChild(balon("ja",m.tekst));
+      if(m.odgovor)L.appendChild(balon("on",m.odgovor));
+      else if(m.ceka)L.appendChild(balon("on cek","Proveravam. Odgovor ti stiže ovde, slobodno zatvori aplikaciju."));
+      if(m.odmah&&m.odgovor){var b=document.createElement("button");b.className="jos";b.type="button";b.textContent="Nije to što pitam";b.onclick=function(){b.disabled=true;zovi("/api/robot/prosledi",{id:m.id}).then(osvezi).catch(function(e){b.disabled=false;alert(e.message);});};L.appendChild(b);}
+    });
+    if(dno||saljem)L.scrollTop=L.scrollHeight;
+  }
+  function osvezi(){
+    clearTimeout(tajmer);if(!ko)return Promise.resolve();
+    return zovi("/api/robot/poruke").then(function(d){poruke=d.poruke||[];$("podnaslov").textContent="Analize i uplate sa mejla";crtaj();})
+      .catch(function(e){if(e.kod===401||e.kod===403){odjavi();}else $("podnaslov").textContent="Nema veze, pokušavam ponovo…";})
+      .then(function(){clearTimeout(tajmer);if(ko&&!document.hidden)tajmer=setTimeout(osvezi,poruke.some(function(m){return m.ceka;})?6000:25000);});
+  }
+  function odjavi(){ko=null;prikazi();}
+  function prikazi(){var u=!!ko;$("ulaz").style.display=u?"none":"flex";$("pitaj").hidden=!u;$("pitaj").style.display=u?"flex":"none";$("lista").style.display=u?"flex":"none";if(u){crtez="";crtaj();osvezi().then(function(){$("lista").scrollTop=$("lista").scrollHeight;});}}
+  $("ulaz").onsubmit=function(e){
+    e.preventDefault();var b=this.querySelector("button"),m=$("mejl").value.trim().toLowerCase(),l=$("loz").value.trim();$("greska").textContent="";
+    if(!m||!l){$("greska").textContent="Upiši mejl i lozinku.";return;}
+    b.disabled=true;b.textContent="Prijavljujem…";
+    zovi("/api/auth/login",{email:m,password:l}).then(function(d){ko=d.user;try{localStorage.setItem("session",JSON.stringify(ko));}catch(x){}prikazi();})
+      .catch(function(x){$("greska").textContent=x.kod===401?"Pogrešan mejl ili lozinka.":x.message;}).then(function(){b.disabled=false;b.textContent="Prijavi se";});
+  };
+  var T=$("tekst");
+  function visina(){T.style.height="auto";T.style.height=Math.min(T.scrollHeight+2,130)+"px";}
+  T.oninput=visina;
+  T.onkeydown=function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("pitaj").requestSubmit();}};
+  $("pitaj").onsubmit=function(e){
+    e.preventDefault();var t=T.value.trim();if(!t||saljem)return;saljem=true;$("salji").disabled=true;
+    T.value="";visina();poruke=poruke.concat([{id:"novo",tekst:t,pitano:Date.now(),ceka:true}]);crtaj();
+    zovi("/api/robot/pitaj",{tekst:t}).then(function(m){poruke=poruke.filter(function(x){return x.id!=="novo";}).concat([m]);crtaj();return osvezi();})
+      .catch(function(x){poruke=poruke.filter(function(y){return y.id!=="novo";});crtaj();T.value=t;visina();alert(x.message);})
+      .then(function(){saljem=false;$("salji").disabled=false;});
+  };
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)osvezi();});
+  var poziv=null,vec=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+  window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();poziv=e;$("inst").hidden=false;});
+  window.addEventListener("appinstalled",function(){$("inst").hidden=true;});
+  if(!vec&&/iPhone|iPad/.test(navigator.userAgent))$("inst").hidden=false;
+  $("inst").onclick=function(){if(poziv){poziv.prompt();poziv=null;$("inst").hidden=true;}else{var u=$("uput");u.textContent="Na iPhone-u: otvori ovu stranicu u Safariju, dodirni dugme za deljenje, pa „Dodaj na početni ekran“.";u.style.display=u.style.display==="block"?"none":"block";}};
+  prikazi();
+})();
+</script>
+</body>
+</html>
