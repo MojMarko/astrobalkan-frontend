@@ -35,6 +35,21 @@ textarea{max-height:130px}
 textarea:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #8f84ff;outline-offset:1px}
 form button{background:var(--moj);color:#fff;border:0;border-radius:24px;font-family:inherit;font-size:17px;font-weight:600;padding:0 20px;min-height:48px}
 button:disabled{opacity:.55}
+#pitaj{flex-direction:column}
+.red{display:flex;gap:10px;align-items:flex-end}
+form #dodaj{flex:none;width:48px;height:48px;padding:0;background:var(--grad);color:var(--moj);border:1px solid var(--linija);display:grid;place-items:center}
+@media (prefers-color-scheme:dark){form #dodaj{color:#b9b1ff}}
+#pregled{display:flex;gap:10px;flex-wrap:wrap}
+#pregled:empty{display:none}
+#pregled div{position:relative}
+#pregled img{width:72px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--linija);display:block}
+form #pregled button{position:absolute;top:-10px;right:-10px;width:32px;height:32px;min-height:0;padding:0;border-radius:50%;background:var(--tekst);color:var(--karta);font-size:18px;line-height:1}
+.slike{align-self:flex-end;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:86%}
+.slike button{border:1px solid var(--linija);border-radius:14px;padding:0;overflow:hidden;background:var(--karta);width:132px;height:132px}
+.slike img{width:100%;height:100%;object-fit:cover;display:block}
+#velika{position:fixed;inset:0;background:rgba(10,8,25,.94);display:none;overflow:auto;z-index:5;padding:calc(64px + env(safe-area-inset-top)) 8px 16px}
+#velika img{display:block;max-width:100%;margin:0 auto}
+#velika button{position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px;background:#fff;color:#2a2170;border:0;border-radius:22px;font-family:inherit;font-size:16px;font-weight:600;padding:11px 18px}
 #ulaz{margin:auto;width:100%;max-width:380px;padding:20px;display:none;flex-direction:column;gap:12px;background:none;border:0}
 #ulaz h2{font-size:21px}
 #ulaz input{flex:none;border-radius:14px;padding:14px 16px}
@@ -49,27 +64,65 @@ button:disabled{opacity:.55}
 <div id="uput"></div>
 <main id="lista" aria-live="polite"></main>
 <form id="ulaz" novalidate><h2>Prijavi se</h2><p>Isti mejl i lozinka kao za softver.</p><input id="mejl" type="email" autocomplete="username" placeholder="Mejl" aria-label="Mejl"><input id="loz" type="password" autocomplete="current-password" placeholder="Lozinka" aria-label="Lozinka"><p id="greska" role="alert"></p><button>Prijavi se</button></form>
-<form id="pitaj" hidden><textarea id="tekst" rows="1" maxlength="1000" placeholder="Jesi li uradio…" aria-label="Pitanje"></textarea><button id="salji">Pitaj</button></form>
+<form id="pitaj" hidden><div id="pregled"></div><div class="red"><button id="dodaj" type="button" aria-label="Dodaj sliku"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 18 5.5-5.5 3.5 3.5 2.5-2.5L20 18"/></svg></button><textarea id="tekst" rows="1" maxlength="1000" placeholder="Jesi li uradio…" aria-label="Pitanje"></textarea><button id="salji">Pitaj</button></div><input id="fajl" type="file" accept="image/*" multiple hidden></form>
+<div id="velika" role="dialog" aria-label="Slika"><button type="button">Zatvori</button><img alt="Slika uz pitanje"></div>
 <script>
 (function(){
-  var API="https://astrobalkan-backend.onrender.com",$=function(i){return document.getElementById(i);},ko=null,poruke=[],saljem=false,tajmer=0,crtez="";
+  var API="https://astrobalkan-backend.onrender.com",$=function(i){return document.getElementById(i);},ko=null,poruke=[],saljem=false,tajmer=0,crtez="",slike=[],kes={},NAJVISE=3;
   try{ko=JSON.parse(localStorage.getItem("session")||"null");}catch(e){}
   function zovi(put,telo){
-    var c=new AbortController(),t=setTimeout(function(){c.abort();},45000);
+    var c=new AbortController(),t=setTimeout(function(){c.abort();},telo&&telo.slike?120000:45000);
     return fetch(API+put,{method:telo?"POST":"GET",signal:c.signal,headers:{"Content-Type":"application/json","x-user-id":ko?ko.id:""},body:telo?JSON.stringify(telo):undefined})
       .then(function(r){return r.json().catch(function(){return {};}).then(function(d){if(!r.ok){var e=new Error(d.error||"Greška, probaj ponovo.");e.kod=r.status;throw e;}return d;});})
       .catch(function(e){if(!e.kod)e.message="Nema veze sa serverom. Proveri internet i probaj ponovo.";throw e;})
       .finally(function(){clearTimeout(t);});
   }
   function balon(klasa,tekst){var d=document.createElement("div");d.className="p "+klasa;d.textContent=tekst;return d;}
+  // Slika se smanji pre slanja: tekst na snimku ekrana ostaje citljiv, a salje se brzo i sa slabim internetom.
+  function smanji(f){
+    return new Promise(function(ok,ne){
+      var u=URL.createObjectURL(f),i=new Image();
+      i.onload=function(){
+        var k=Math.min(1,2200/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement("canvas");
+        c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));
+        var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);
+        var d=c.toDataURL("image/jpeg",.85);if(d.length>2800000)d=c.toDataURL("image/jpeg",.6);ok(d);
+      };
+      i.onerror=function(){URL.revokeObjectURL(u);ne(new Error("Ovu sliku ne mogu da otvorim. Probaj snimak ekrana."));};i.src=u;
+    });
+  }
+  function dodajSlike(L){
+    L=[].slice.call(L).filter(function(f){return /^image\//.test(f.type);});if(!L.length||saljem)return;
+    if(slike.length+L.length>NAJVISE)alert("Najviše 3 slike odjednom.");
+    L.slice(0,NAJVISE-slike.length).reduce(function(p,f){return p.then(function(){return smanji(f);}).then(function(d){if(slike.length<NAJVISE)slike.push(d);pregled();});},Promise.resolve()).catch(function(e){alert(e.message);});
+  }
+  function pregled(){
+    var P=$("pregled");P.textContent="";
+    slike.forEach(function(d,n){var o=document.createElement("div"),i=document.createElement("img"),b=document.createElement("button");i.src=d;i.alt="Slika "+(n+1);b.type="button";b.textContent="×";b.setAttribute("aria-label","Ukloni sliku "+(n+1));b.onclick=function(){slike.splice(n,1);pregled();};o.appendChild(i);o.appendChild(b);P.appendChild(o);});
+    $("tekst").placeholder=slike.length?"Napiši u čemu je problem…":"Jesi li uradio…";$("salji").textContent=slike.length?"Pošalji":"Pitaj";$("dodaj").disabled=slike.length>=NAJVISE;
+  }
+  function uvelicaj(src){var v=$("velika");v.querySelector("img").src=src;v.style.display="block";v.scrollTop=0;v.querySelector("button").focus();}
+  $("velika").onclick=function(e){if(e.target.tagName!=="IMG")this.style.display="none";};
+  document.addEventListener("keydown",function(e){if(e.key==="Escape")$("velika").style.display="none";});
+  // Slike su privatne, zato se uzimaju uz prijavu, a ne preko javnog linka.
+  function slika(kljuc,put,img){
+    if(!kes[kljuc])kes[kljuc]=fetch(API+put,{headers:{"x-user-id":ko.id}}).then(function(r){if(!r.ok)throw 0;return r.blob();}).then(function(b){return URL.createObjectURL(b);});
+    kes[kljuc].then(function(u){img.src=u;}).catch(function(){delete kes[kljuc];img.alt="Slika nije učitana";});
+  }
+  function redSlika(m){
+    var n=m.moje?m.moje.length:m.slike||0;if(!n)return null;var o=document.createElement("div");o.className="slike";
+    for(var i=0;i<n;i++)(function(i){var b=document.createElement("button"),g=document.createElement("img");b.type="button";b.setAttribute("aria-label","Otvori sliku "+(i+1));g.alt="";if(m.moje)g.src=m.moje[i];else slika(m.id+"/"+i,"/api/robot/slika/"+m.id+"/"+i,g);b.onclick=function(){if(g.src)uvelicaj(g.src);};b.appendChild(g);o.appendChild(b);})(i);
+    return o;
+  }
   function vreme(ms){var d=new Date(ms),s=new Date();var t=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);return d.toDateString()===s.toDateString()?t:d.getDate()+"."+(d.getMonth()+1)+". "+t;}
   function crtaj(){
     var novo=JSON.stringify(poruke);if(novo===crtez)return;crtez=novo;
     var L=$("lista"),dno=L.scrollHeight-L.scrollTop-L.clientHeight<120;L.textContent="";
-    L.appendChild(balon("on","Zdravo"+(ko&&ko.name?" "+ko.name.split(" ")[0]:"")+"! Napiši mi ime klijenta i reći ću ti da li je analiza poslata. Na primer: „Jesi li uradio Nebojši?“\n\nAko nešto ne znam odmah, odgovor ti stiže ovde, obično za par minuta."));
+    L.appendChild(balon("on","Zdravo"+(ko&&ko.name?" "+ko.name.split(" ")[0]:"")+"! Napiši mi ime klijenta i reći ću ti da li je analiza poslata. Na primer: „Jesi li uradio Nebojši?“\n\nAko imaš problem, dodaj i snimak ekrana (dugme sa slikom dole levo) i napiši šta ne radi.\n\nAko nešto ne znam odmah, odgovor ti stiže ovde, obično za par minuta."));
     poruke.forEach(function(m){
       var s=document.createElement("div");s.className="sat";s.textContent=vreme(m.pitano);L.appendChild(s);
-      L.appendChild(balon("ja",m.tekst));
+      var r=redSlika(m);if(r)L.appendChild(r);
+      if(m.tekst)L.appendChild(balon("ja",m.tekst));
       if(m.odgovor)L.appendChild(balon("on",m.odgovor));
       else if(m.ceka)L.appendChild(balon("on cek","Proveravam. Odgovor ti stiže ovde, slobodno zatvori aplikaciju."));
       if(m.odmah&&m.odgovor){var b=document.createElement("button");b.className="jos";b.type="button";b.textContent="Nije to što pitam";b.onclick=function(){b.disabled=true;zovi("/api/robot/prosledi",{id:m.id}).then(osvezi).catch(function(e){b.disabled=false;alert(e.message);});};L.appendChild(b);}
@@ -94,12 +147,17 @@ button:disabled{opacity:.55}
   var T=$("tekst");
   function visina(){T.style.height="auto";T.style.height=Math.min(T.scrollHeight+2,130)+"px";}
   T.oninput=visina;
+  $("dodaj").onclick=function(){$("fajl").click();};
+  $("fajl").onchange=function(){dodajSlike(this.files);this.value="";};
+  document.addEventListener("paste",function(e){if(ko&&e.clipboardData&&e.clipboardData.files.length){e.preventDefault();dodajSlike(e.clipboardData.files);}});
+  document.addEventListener("dragover",function(e){e.preventDefault();});
+  document.addEventListener("drop",function(e){e.preventDefault();if(ko&&e.dataTransfer)dodajSlike(e.dataTransfer.files);});
   T.onkeydown=function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("pitaj").requestSubmit();}};
   $("pitaj").onsubmit=function(e){
-    e.preventDefault();var t=T.value.trim();if(!t||saljem)return;saljem=true;$("salji").disabled=true;
-    T.value="";visina();poruke=poruke.concat([{id:"novo",tekst:t,pitano:Date.now(),ceka:true}]);crtaj();
-    zovi("/api/robot/pitaj",{tekst:t}).then(function(m){poruke=poruke.filter(function(x){return x.id!=="novo";}).concat([m]);crtaj();return osvezi();})
-      .catch(function(x){poruke=poruke.filter(function(y){return y.id!=="novo";});crtaj();T.value=t;visina();alert(x.message);})
+    e.preventDefault();var t=T.value.trim(),S=slike;if((!t&&!S.length)||saljem)return;saljem=true;$("salji").disabled=true;
+    T.value="";slike=[];pregled();visina();poruke=poruke.concat([{id:"novo",tekst:t,moje:S.length?S:null,pitano:Date.now(),ceka:true}]);crtaj();
+    zovi("/api/robot/pitaj",S.length?{tekst:t,slike:S}:{tekst:t}).then(function(m){poruke=poruke.filter(function(x){return x.id!=="novo";}).concat([m]);crtaj();return osvezi();})
+      .catch(function(x){poruke=poruke.filter(function(y){return y.id!=="novo";});crtaj();T.value=t;slike=S;pregled();visina();alert(x.message);})
       .then(function(){saljem=false;$("salji").disabled=false;});
   };
   document.addEventListener("visibilitychange",function(){if(!document.hidden)osvezi();});
